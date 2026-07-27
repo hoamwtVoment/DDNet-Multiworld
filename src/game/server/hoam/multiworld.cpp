@@ -73,6 +73,7 @@ CMultiWorldGameServer::CMultiWorldGameServer()
 	m_aClientWorldIds.fill(0);
 	m_aReconnectFeedback.fill(EReconnectFeedback::NONE);
 	m_aReconnectFeedbackWorld.fill(0);
+	m_aExpandedWorldVoteIds.fill(-1);
 }
 
 CMultiWorldGameServer::~CMultiWorldGameServer() = default;
@@ -176,6 +177,14 @@ void CMultiWorldGameServer::ShutdownWorld(CWorld &World)
 		static_cast<CServer *>(m_pServer)->UnregisterWorldMap(World.m_Id);
 }
 
+int CMultiWorldGameServer::NextWorldId() const
+{
+	int WorldId = 1;
+	while(FindWorld(WorldId))
+		WorldId++;
+	return WorldId;
+}
+
 bool CMultiWorldGameServer::AddWorld(int WorldId, const char *pMapName, int MaxPlayers)
 {
 	if(WorldId <= 0 || FindWorld(WorldId))
@@ -208,9 +217,9 @@ bool CMultiWorldGameServer::AddWorld(int WorldId, const char *pMapName, int MaxP
 	return true;
 }
 
-bool CMultiWorldGameServer::RemoveWorld(int WorldId)
+bool CMultiWorldGameServer::RemoveWorld(int WorldId, bool Force)
 {
-	if(WorldId == 0)
+	if(WorldId == 0 && !Force)
 		return false;
 	if(GlobalVoteActive())
 	{
@@ -222,7 +231,19 @@ bool CMultiWorldGameServer::RemoveWorld(int WorldId)
 		return false;
 	if(m_ActiveWorldId >= 0)
 	{
-		m_PendingWorldRemovals.insert(WorldId);
+		m_PendingWorldRemovals[WorldId] = m_PendingWorldRemovals[WorldId] || Force;
+		return true;
+	}
+	if(WorldId == 0)
+	{
+		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "FORCE removing main world 0; server invariants are now intentionally broken");
+		ShutdownWorld(*pWorld);
+		m_Worlds.erase(WorldId);
+		for(int &ExpandedWorldId : m_aExpandedWorldVoteIds)
+		{
+			if(ExpandedWorldId == WorldId)
+				ExpandedWorldId = -1;
+		}
 		return true;
 	}
 
@@ -239,6 +260,11 @@ bool CMultiWorldGameServer::RemoveWorld(int WorldId)
 	}
 	ShutdownWorld(*pWorld);
 	m_Worlds.erase(WorldId);
+	for(int &ExpandedWorldId : m_aExpandedWorldVoteIds)
+	{
+		if(ExpandedWorldId == WorldId)
+			ExpandedWorldId = -1;
+	}
 	RefreshWorldVoteMenus();
 	return true;
 }
@@ -259,26 +285,56 @@ bool CMultiWorldGameServer::SetWorldMap(int WorldId, const char *pMapName)
 		return true;
 	}
 
+	std::vector<int> vClients;
 	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
 	{
-		if(m_aClientWorldIds[ClientId] == WorldId && !Server()->ClientSlotEmpty(ClientId))
+		if(m_aClientWorldIds[ClientId] != WorldId || Server()->ClientSlotEmpty(ClientId))
+			continue;
+		vClients.push_back(ClientId);
+		RemoveSixupRemotePlayer(ClientId);
+		if(pWorld->m_pGame->PlayerExists(ClientId))
 		{
-			if(!MovePlayer(ClientId, 0))
-			{
-				Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "failed to move every player to world 0; map was not changed");
-				return false;
-			}
+			CActiveWorldScope Scope(this, WorldId);
+			pWorld->m_pGame->OnClientDrop(ClientId, "reloading world map");
+			pWorld->m_pGame->m_World.RemoveEntitiesFromPlayer(ClientId);
 		}
 	}
+
 	ShutdownWorld(*pWorld);
+	const CConfig WorldConfig = pWorld->m_Config;
 	pWorld->m_MapName = pMapName;
 	pWorld->m_pGame = std::make_unique<CGameContext>();
-	pWorld->m_Config = g_Config;
+	pWorld->m_Config = WorldConfig;
 	pWorld->m_pGame->SetMultiWorldContext(this, WorldId, false, m_pServer, m_pConfigManager, m_pConsole, m_pEngine, m_pStorage, m_pAntibot);
-	if(m_Initialized && !InitializeWorld(*pWorld))
-		return false;
+	const bool Initialized = !m_Initialized || InitializeWorld(*pWorld);
+
+	auto *pServer = static_cast<CServer *>(m_pServer);
+	for(const int ClientId : vClients)
+	{
+		if(Server()->ClientSlotEmpty(ClientId))
+			continue;
+		m_aExpandedWorldVoteIds[ClientId] = -1;
+		if(Initialized)
+		{
+			// Keep the logical and engine world IDs unchanged. Only restart the
+			// stock client's map handshake for the new map generation.
+			m_aClientWorldIds[ClientId] = WorldId;
+			m_aReconnectFeedback[ClientId] = EReconnectFeedback::NONE;
+			pServer->SetClientWorldId(ClientId, WorldId);
+		}
+		else
+		{
+			m_aClientWorldIds[ClientId] = 0;
+			m_aReconnectFeedback[ClientId] = EReconnectFeedback::UNAVAILABLE;
+			m_aReconnectFeedbackWorld[ClientId] = WorldId;
+			pServer->SetClientWorldId(ClientId, 0);
+		}
+		pServer->RejoinClientWorld(ClientId);
+	}
+
 	RefreshWorldVoteMenus();
-	return true;
+	UpdateSixupRemoteRosters();
+	return Initialized;
 }
 
 void CMultiWorldGameServer::RequestWorldMapChange(int WorldId, const char *pMapName)
@@ -389,6 +445,38 @@ void CMultiWorldGameServer::SendGlobalChat(const char *pText, int VersionFlags)
 					     (!Server()->IsSixup(ClientId) && (VersionFlags & CGameContext::FLAG_SIX));
 		if(CorrectProtocol)
 			Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientId);
+	}
+}
+
+void CMultiWorldGameServer::SendGlobalPlayerChat(int ClientId, const char *pText)
+{
+	char aGlobalText[256];
+	str_format(aGlobalText, sizeof(aGlobalText), "[Global] %s", pText);
+	char aFallbackText[256];
+	str_format(aFallbackText, sizeof(aFallbackText), "%s: %s", Server()->ClientName(ClientId), aGlobalText);
+
+	log_info("chat", "global %d:%s: %s", ClientId, Server()->ClientName(ClientId), pText);
+	for(int TargetId = 0; TargetId < Server()->MaxClients(); TargetId++)
+	{
+		const CPlayer *pTarget = Player(TargetId);
+		if(!pTarget || pTarget->m_DND)
+			continue;
+
+		CNetMsg_Sv_Chat Msg;
+		Msg.m_Team = 0;
+		if(SameWorld(ClientId, TargetId) || g_Config.m_SvWorldShowSpectators)
+		{
+			Msg.m_ClientId = ClientId;
+			Msg.m_pMessage = aGlobalText;
+		}
+		else
+		{
+			// Without the virtual cross-world spectator roster the stock
+			// client may not know the sender ID, so use a system chat fallback.
+			Msg.m_ClientId = -1;
+			Msg.m_pMessage = aFallbackText;
+		}
+		Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, TargetId);
 	}
 }
 
@@ -515,6 +603,7 @@ bool CMultiWorldGameServer::MovePlayer(int ClientId, int WorldId, bool FromMenu)
 
 	m_aClientWorldIds[ClientId] = WorldId;
 	m_aReconnectFeedback[ClientId] = EReconnectFeedback::NONE;
+	m_aExpandedWorldVoteIds[ClientId] = -1;
 	static_cast<CServer *>(m_pServer)->SetClientWorldId(ClientId, WorldId);
 	static_cast<CServer *>(m_pServer)->RejoinClientWorld(ClientId);
 	if(Server()->ClientSlotEmpty(ClientId))
@@ -636,48 +725,121 @@ void CMultiWorldGameServer::SendReconnectFeedback(int ClientId)
 	m_aReconnectFeedback[ClientId] = EReconnectFeedback::NONE;
 }
 
-bool CMultiWorldGameServer::FormatWorldVoteDescription(int Index, char *pBuffer, int BufferSize) const
+int CMultiWorldGameServer::WorldVoteOptionCount(int ClientId) const
 {
-	if(Index < 0 || Index >= (int)m_Worlds.size())
-		return false;
-	auto It = m_Worlds.begin();
-	std::advance(It, Index);
-	const CWorld &World = It->second;
-	str_format(pBuffer, BufferSize, "[WORLD %d] %s %d/%d", World.m_Id, World.m_MapName.c_str(), WorldPlayerCount(World.m_Id), World.m_MaxPlayers);
+	int Count = (int)m_Worlds.size();
+	if(!in_range(ClientId, 0, MAX_CLIENTS - 1))
+		return Count;
+	const int ExpandedWorldId = m_aExpandedWorldVoteIds[ClientId];
+	if(!FindWorld(ExpandedWorldId))
+		return Count;
 
-	int Shown = 0;
-	for(int ClientId = 0; ClientId < MAX_CLIENTS && Shown < 3; ClientId++)
-	{
-		if(m_aClientWorldIds[ClientId] != World.m_Id || Server()->ClientSlotEmpty(ClientId) || !Server()->ClientName(ClientId)[0])
-			continue;
-		str_append(pBuffer, Shown == 0 ? " | " : ",", BufferSize);
-		str_append(pBuffer, Server()->ClientName(ClientId), BufferSize);
-		Shown++;
-	}
-	return true;
+	// World 0 cannot be deleted. Reload and delete stay visible to everyone,
+	// but execution requires RCON authentication and otherwise gives feedback.
+	Count += ExpandedWorldId == 0 ? 2 : 3;
+	return Count;
 }
 
-bool CMultiWorldGameServer::ParseWorldVoteDescription(const char *pDescription, int *pWorldId) const
+bool CMultiWorldGameServer::FormatWorldVoteDescription(int ClientId, int Index, char *pBuffer, int BufferSize) const
 {
-	if(!pDescription || !pWorldId || !str_startswith(pDescription, "[WORLD "))
+	if(!in_range(ClientId, 0, MAX_CLIENTS - 1) || Index < 0)
 		return false;
-	const char *pId = pDescription + str_length("[WORLD ");
-	const char *pEnd = str_find(pId, "]");
-	if(!pEnd || pEnd == pId || pEnd[1] != ' ')
+	const int ExpandedWorldId = m_aExpandedWorldVoteIds[ClientId];
+
+	for(const auto &[WorldId, World] : m_Worlds)
+	{
+		if(Index-- == 0)
+		{
+			str_format(pBuffer, BufferSize, "[WORLD %d] %s %d/%d", WorldId, World.m_MapName.c_str(), WorldPlayerCount(WorldId), World.m_MaxPlayers);
+
+			int Shown = 0;
+			for(int PlayerId = 0; PlayerId < MAX_CLIENTS && Shown < 3; PlayerId++)
+			{
+				if(m_aClientWorldIds[PlayerId] != WorldId || Server()->ClientSlotEmpty(PlayerId) || !Server()->ClientName(PlayerId)[0])
+					continue;
+				str_append(pBuffer, Shown == 0 ? " | " : ",", BufferSize);
+				str_append(pBuffer, Server()->ClientName(PlayerId), BufferSize);
+				Shown++;
+			}
+			return true;
+		}
+		if(ExpandedWorldId != WorldId)
+			continue;
+		if(Index-- == 0)
+		{
+			str_format(pBuffer, BufferSize, "- [ENTER WORLD %d]", WorldId);
+			return true;
+		}
+		if(Index-- == 0)
+		{
+			str_format(pBuffer, BufferSize, "- [RELOAD WORLD %d] %s", WorldId, World.m_MapName.c_str());
+			return true;
+		}
+		if(WorldId != 0 && Index-- == 0)
+		{
+			str_format(pBuffer, BufferSize, "- [DELETE WORLD %d]", WorldId);
+			return true;
+		}
+	}
+	return false;
+}
+
+bool CMultiWorldGameServer::HandleWorldVoteOption(int ClientId, const char *pDescription)
+{
+	if(!in_range(ClientId, 0, MAX_CLIENTS - 1) || !pDescription)
 		return false;
 
-	const int IdLength = (int)(pEnd - pId);
-	char aId[16];
-	if(IdLength <= 0 || IdLength >= (int)sizeof(aId))
-		return false;
-	mem_copy(aId, pId, IdLength);
-	aId[IdLength] = '\0';
-
-	int WorldId = 0;
-	if(!str_toint(aId, &WorldId) || WorldId < 0)
-		return false;
-	*pWorldId = WorldId;
-	return true;
+	for(const auto &[WorldId, World] : m_Worlds)
+	{
+		char aPrefix[64];
+		str_format(aPrefix, sizeof(aPrefix), "[WORLD %d]", WorldId);
+		if(str_startswith(pDescription, aPrefix))
+		{
+			m_aExpandedWorldVoteIds[ClientId] = m_aExpandedWorldVoteIds[ClientId] == WorldId ? -1 : WorldId;
+			ResetClientVoteMenu(ClientId);
+			return true;
+		}
+		str_format(aPrefix, sizeof(aPrefix), "- [ENTER WORLD %d]", WorldId);
+		if(str_startswith(pDescription, aPrefix))
+		{
+			m_aExpandedWorldVoteIds[ClientId] = -1;
+			MovePlayer(ClientId, WorldId, true);
+			return true;
+		}
+		str_format(aPrefix, sizeof(aPrefix), "- [RELOAD WORLD %d]", WorldId);
+		if(str_startswith(pDescription, aPrefix))
+		{
+			if(!Server()->IsRconAuthed(ClientId))
+			{
+				ContextForClient(ClientId)->SendChatTarget(ClientId, "This world debug action requires RCON authentication.");
+				return true;
+			}
+			if(WorldId == 0)
+			{
+				if(GlobalVoteActive())
+					ContextForClient(ClientId)->SendChatTarget(ClientId, "Wait for the global vote to end before reloading world 0.");
+				else
+					Server()->ChangeMap(World.m_MapName.c_str());
+			}
+			else
+			{
+				SetWorldMap(WorldId, World.m_MapName.c_str());
+			}
+			return true;
+		}
+		str_format(aPrefix, sizeof(aPrefix), "- [DELETE WORLD %d]", WorldId);
+		if(str_startswith(pDescription, aPrefix))
+		{
+			if(!Server()->IsRconAuthed(ClientId))
+			{
+				ContextForClient(ClientId)->SendChatTarget(ClientId, "This world debug action requires RCON authentication.");
+				return true;
+			}
+			RemoveWorld(WorldId);
+			return true;
+		}
+	}
+	return false;
 }
 
 void CMultiWorldGameServer::ResetClientVoteMenu(int ClientId)
@@ -859,8 +1021,8 @@ void CMultiWorldGameServer::OnConsoleInit()
 	pMain->SetMultiWorldContext(this, 0, true, m_pServer, m_pConfigManager, m_pConsole, m_pEngine, m_pStorage, m_pAntibot);
 	pMain->OnConsoleInit();
 
-	Console()->Register("world_add", "i[world id] ?s[map] ?i[max players]", CFGFLAG_SERVER, ConWorldAdd, this, "Create an isolated world; omitted map uses the main map");
-	Console()->Register("world_remove", "i[world id]", CFGFLAG_SERVER, ConWorldRemove, this, "Remove a world and move its players to world 0");
+	Console()->Register("world_add", "?s[map] ?i[max players]", CFGFLAG_SERVER, ConWorldAdd, this, "Create an isolated world with the smallest available ID; omitted map uses the main map");
+	Console()->Register("world_remove", "i[world id] ?i[force]", CFGFLAG_SERVER, ConWorldRemove, this, "Remove a world and move its players to world 0; force allows removing world 0 for crash testing");
 	Console()->Register("world_list", "", CFGFLAG_SERVER, ConWorldList, this, "List all worlds");
 	Console()->Register("world_info", "i[world id]", CFGFLAG_SERVER, ConWorldInfo, this, "Show world details");
 	Console()->Register("world_moveplayer", "v[id] i[world id]", CFGFLAG_SERVER, ConWorldMovePlayer, this, "Move a player to a world");
@@ -870,7 +1032,8 @@ void CMultiWorldGameServer::OnConsoleInit()
 	Console()->Register("world_spectateplayer", "i[client id] ?i[delay minutes]", CFGFLAG_SERVER, ConWorldSpectatePlayer, this, "Move a player in any world to spectators");
 	Console()->Register("world_invite", "v[id] ?i[world id]", CFGFLAG_SERVER, ConWorldInvite, this, "Invite a player to a world");
 	Console()->Register("worldinvite", "s[action]", CFGFLAG_CHAT, ConWorldInviteResponse, this, "Accept or decline a pending world invitation");
-	Console()->Chain("sv_world_vote_menu", ConchainWorldVoteMenu, this);
+	Console()->Register("global", "r[text]", CFGFLAG_CHAT | CFGFLAG_NONTEEHISTORIC, ConGlobal, this, "Send a public chat message to every world");
+	Console()->Chain("sv_world_debug", ConchainWorldDebug, this);
 }
 
 void CMultiWorldGameServer::OnInit(const void *pPersistentData)
@@ -965,8 +1128,8 @@ void CMultiWorldGameServer::OnTick()
 	m_PendingWorldRemovals.clear();
 	const auto PendingMapChanges = std::move(m_PendingMapChanges);
 	m_PendingMapChanges.clear();
-	for(const int WorldId : PendingWorldRemovals)
-		RemoveWorld(WorldId);
+	for(const auto &[WorldId, Force] : PendingWorldRemovals)
+		RemoveWorld(WorldId, Force);
 	for(const auto &[WorldId, MapName] : PendingMapChanges)
 	{
 		if(!PendingWorldRemovals.contains(WorldId))
@@ -1015,6 +1178,7 @@ bool CMultiWorldGameServer::OnClientDataPersist(int ClientId, void *pData)
 
 void CMultiWorldGameServer::OnClientConnected(int ClientId, void *pPersistentData)
 {
+	m_aExpandedWorldVoteIds[ClientId] = -1;
 	CGameContext *pContext = ContextForClient(ClientId);
 	CActiveWorldScope Scope(this, pContext->WorldId());
 	pContext->OnClientConnected(ClientId, pPersistentData);
@@ -1079,6 +1243,7 @@ void CMultiWorldGameServer::OnClientDrop(int ClientId, const char *pReason)
 		pContext->OnClientDrop(ClientId, pReason);
 	}
 	m_aClientWorldIds[ClientId] = 0;
+	m_aExpandedWorldVoteIds[ClientId] = -1;
 	RefreshWorldVoteMenus();
 }
 
@@ -1133,6 +1298,8 @@ void CMultiWorldGameServer::OnSetAuthed(int ClientId, int Level)
 		CActiveWorldScope Scope(this, pClientContext->WorldId());
 		pClientContext->OnSetAuthed(ClientId, Level);
 	}
+	if(g_Config.m_SvWorldDebug && Server()->ClientIngame(ClientId))
+		ResetClientVoteMenu(ClientId);
 
 	CGameContext *pMain = Context(0);
 	if(!pMain || !GlobalVoteActive() || Level == AUTHED_NO ||
@@ -1164,17 +1331,27 @@ void CMultiWorldGameServer::OnUpdatePlayerServerInfo(CJsonWriter *pJsonWriter, i
 void CMultiWorldGameServer::ConWorldAdd(IConsole::IResult *pResult, void *pUserData)
 {
 	auto *pSelf = static_cast<CMultiWorldGameServer *>(pUserData);
-	const int WorldId = pResult->GetInteger(0);
-	const char *pMap = pResult->NumArguments() > 1 ? pResult->GetString(1) : "";
-	const int MaxPlayers = pResult->NumArguments() > 2 ? pResult->GetInteger(2) : g_Config.m_SvMaxClients;
+	const int WorldId = pSelf->NextWorldId();
+	const char *pMap = pResult->NumArguments() > 0 ? pResult->GetString(0) : "";
+	const int MaxPlayers = pResult->NumArguments() > 1 ? pResult->GetInteger(1) : g_Config.m_SvMaxClients;
 	if(!pSelf->AddWorld(WorldId, pMap, MaxPlayers))
 		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "failed to add world");
+	else
+	{
+		char aBuf[128];
+		str_format(aBuf, sizeof(aBuf), "added world %d", WorldId);
+		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", aBuf);
+	}
 }
 
 void CMultiWorldGameServer::ConWorldRemove(IConsole::IResult *pResult, void *pUserData)
 {
 	auto *pSelf = static_cast<CMultiWorldGameServer *>(pUserData);
-	if(!pSelf->RemoveWorld(pResult->GetInteger(0)))
+	const int WorldId = pResult->GetInteger(0);
+	const bool Force = pResult->NumArguments() > 1 && pResult->GetInteger(1) != 0;
+	if(WorldId == 0 && !Force)
+		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "world 0 is the main world and cannot be removed");
+	else if(!pSelf->RemoveWorld(WorldId, Force))
 		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "failed to remove world");
 }
 
@@ -1364,9 +1541,37 @@ void CMultiWorldGameServer::ConWorldInviteResponse(IConsole::IResult *pResult, v
 	}
 }
 
-void CMultiWorldGameServer::ConchainWorldVoteMenu(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData)
+void CMultiWorldGameServer::ConGlobal(IConsole::IResult *pResult, void *pUserData)
+{
+	auto *pSelf = static_cast<CMultiWorldGameServer *>(pUserData);
+	const int ClientId = pResult->m_ClientId;
+	if(!in_range(ClientId, 0, MAX_CLIENTS - 1) || !pSelf->Player(ClientId))
+		return;
+
+	CGameContext *pContext = pSelf->ContextForClient(ClientId);
+	if(!g_Config.m_SvWorldAllowGlobalChat)
+	{
+		pContext->SendChatTarget(ClientId, "Global chat is disabled on this server.");
+		return;
+	}
+	if(pContext->ProcessSpamProtection(ClientId))
+		return;
+
+	char aCensoredMessage[256];
+	pContext->CensorMessage(aCensoredMessage, pResult->GetString(0), sizeof(aCensoredMessage));
+	if(!aCensoredMessage[0])
+		return;
+	pSelf->SendGlobalPlayerChat(ClientId, aCensoredMessage);
+}
+
+void CMultiWorldGameServer::ConchainWorldDebug(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData)
 {
 	pfnCallback(pResult, pCallbackUserData);
 	if(pResult->NumArguments())
-		static_cast<CMultiWorldGameServer *>(pUserData)->RefreshWorldVoteMenus();
+	{
+		auto *pSelf = static_cast<CMultiWorldGameServer *>(pUserData);
+		if(!g_Config.m_SvWorldDebug)
+			pSelf->m_aExpandedWorldVoteIds.fill(-1);
+		pSelf->RefreshWorldVoteMenus();
+	}
 }

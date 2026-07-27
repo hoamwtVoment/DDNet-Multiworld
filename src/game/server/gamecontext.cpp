@@ -1675,8 +1675,9 @@ void CGameContext::OnClientPredictedEarlyInput(int ClientId, const void *pInput)
 
 const CVoteOptionServer *CGameContext::GetVoteOption(int Index) const
 {
+	const CGameContext *pVoteOptions = VoteOptionContext();
 	const CVoteOptionServer *pCurrent;
-	for(pCurrent = m_pVoteOptionFirst;
+	for(pCurrent = pVoteOptions->m_pVoteOptionFirst;
 		Index > 0 && pCurrent;
 		Index--, pCurrent = pCurrent->m_pNext)
 		;
@@ -1693,8 +1694,9 @@ void CGameContext::ProgressVoteOptions(int ClientId)
 	if(pPl->m_SendVoteIndex == -1)
 		return; // we didn't start sending options yet
 
-	const int NumWorldOptions = MultiWorld() && g_Config.m_SvWorldVoteMenu ? MultiWorld()->WorldCount() : 0;
-	const int NumTotalOptions = NumWorldOptions + m_NumVoteOptions;
+	const CGameContext *pVoteOptions = VoteOptionContext();
+	const int NumWorldOptions = MultiWorld() && g_Config.m_SvWorldDebug ? MultiWorld()->WorldVoteOptionCount(ClientId) : 0;
+	const int NumTotalOptions = NumWorldOptions + pVoteOptions->m_NumVoteOptions;
 	if(pPl->m_SendVoteIndex > NumTotalOptions)
 		return; // shouldn't happen / fail silently
 
@@ -1735,7 +1737,7 @@ void CGameContext::ProgressVoteOptions(int ClientId)
 		const int OptionIndex = pPl->m_SendVoteIndex + CurIndex;
 		if(OptionIndex < NumWorldOptions)
 		{
-			if(!MultiWorld()->FormatWorldVoteDescription(OptionIndex, aaWorldDescriptions[CurIndex], sizeof(aaWorldDescriptions[CurIndex])))
+			if(!MultiWorld()->FormatWorldVoteDescription(ClientId, OptionIndex, aaWorldDescriptions[CurIndex], sizeof(aaWorldDescriptions[CurIndex])))
 				break;
 			apDescriptions[CurIndex] = aaWorldDescriptions[CurIndex];
 		}
@@ -2533,12 +2535,10 @@ void CGameContext::OnSayNetMessage(const CNetMsg_Cl_Say *pMsg, int ClientId, con
 
 void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int ClientId)
 {
-	if(MultiWorld() && g_Config.m_SvWorldVoteMenu && str_comp_nocase(pMsg->m_pType, "option") == 0)
+	if(MultiWorld() && g_Config.m_SvWorldDebug && str_comp_nocase(pMsg->m_pType, "option") == 0)
 	{
-		int WorldId = 0;
-		if(MultiWorld()->ParseWorldVoteDescription(pMsg->m_pValue, &WorldId))
+		if(MultiWorld()->HandleWorldVoteOption(ClientId, pMsg->m_pValue))
 		{
-			MultiWorld()->MovePlayer(ClientId, WorldId, true);
 			return;
 		}
 	}
@@ -2575,7 +2575,7 @@ void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int Cli
 
 	if(str_comp_nocase(pMsg->m_pType, "option") == 0)
 	{
-		CVoteOptionServer *pOption = m_pVoteOptionFirst;
+		CVoteOptionServer *pOption = VoteOptionContext()->m_pVoteOptionFirst;
 		while(pOption)
 		{
 			if(str_comp_nocase(pMsg->m_pValue, pOption->m_aDescription) == 0)
@@ -3715,8 +3715,31 @@ void CGameContext::ConAddVote(IConsole::IResult *pResult, void *pUserData)
 	pSelf->AddVote(pDescription, pCommand);
 }
 
+CGameContext *CGameContext::VoteOptionContext()
+{
+	if(MultiWorld())
+	{
+		CGameContext *pMain = MultiWorld()->Context(0);
+		if(pMain)
+			return pMain;
+	}
+	return this;
+}
+
+const CGameContext *CGameContext::VoteOptionContext() const
+{
+	return const_cast<CGameContext *>(this)->VoteOptionContext();
+}
+
 void CGameContext::AddVote(const char *pDescription, const char *pCommand)
 {
+	CGameContext *pVoteOptions = VoteOptionContext();
+	if(pVoteOptions != this)
+	{
+		pVoteOptions->AddVote(pDescription, pCommand);
+		return;
+	}
+
 	if(m_NumVoteOptions == MAX_VOTE_OPTIONS)
 	{
 		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "server", "maximum number of vote options reached");
@@ -3740,9 +3763,12 @@ void CGameContext::AddVote(const char *pDescription, const char *pCommand)
 		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "server", aBuf);
 		return;
 	}
-	if(str_startswith(pDescription, "[WORLD "))
+	if(str_startswith(pDescription, "[WORLD ") ||
+		str_startswith(pDescription, "- [ENTER WORLD ") ||
+		str_startswith(pDescription, "- [RELOAD WORLD ") ||
+		str_startswith(pDescription, "- [DELETE WORLD "))
 	{
-		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "server", "vote option prefix '[WORLD ' is reserved for the world menu");
+		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "server", "this vote option prefix is reserved for the world debug menu");
 		return;
 	}
 
@@ -3780,10 +3806,11 @@ void CGameContext::AddVote(const char *pDescription, const char *pCommand)
 void CGameContext::ConRemoveVote(IConsole::IResult *pResult, void *pUserData)
 {
 	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
+	CGameContext *pVoteOptions = pSelf->VoteOptionContext();
 	const char *pDescription = pResult->GetString(0);
 
 	// check for valid option
-	CVoteOptionServer *pOption = pSelf->m_pVoteOptionFirst;
+	CVoteOptionServer *pOption = pVoteOptions->m_pVoteOptionFirst;
 	while(pOption)
 	{
 		if(str_comp_nocase(pDescription, pOption->m_aDescription) == 0)
@@ -3800,29 +3827,34 @@ void CGameContext::ConRemoveVote(IConsole::IResult *pResult, void *pUserData)
 
 	// start reloading vote option list
 	// clear vote options
-	CNetMsg_Sv_VoteClearOptions VoteClearOptionsMsg;
-	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
+	if(pSelf->MultiWorld())
 	{
-		if(pSelf->m_apPlayers[ClientId])
-			pSelf->Server()->SendPackMsg(&VoteClearOptionsMsg, MSGFLAG_VITAL, ClientId);
+		pSelf->MultiWorld()->RefreshWorldVoteMenus();
 	}
-
-	// reset sending of vote options
-	for(auto &pPlayer : pSelf->m_apPlayers)
+	else
 	{
-		if(pPlayer)
-			pPlayer->m_SendVoteIndex = 0;
+		CNetMsg_Sv_VoteClearOptions VoteClearOptionsMsg;
+		for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
+		{
+			if(pSelf->m_apPlayers[ClientId])
+				pSelf->Server()->SendPackMsg(&VoteClearOptionsMsg, MSGFLAG_VITAL, ClientId);
+		}
+		for(auto &pPlayer : pSelf->m_apPlayers)
+		{
+			if(pPlayer)
+				pPlayer->m_SendVoteIndex = 0;
+		}
 	}
 
 	// TODO: improve this
 	// remove the option
-	--pSelf->m_NumVoteOptions;
+	--pVoteOptions->m_NumVoteOptions;
 
 	CHeap *pVoteOptionHeap = new CHeap();
 	CVoteOptionServer *pVoteOptionFirst = nullptr;
 	CVoteOptionServer *pVoteOptionLast = nullptr;
-	int NumVoteOptions = pSelf->m_NumVoteOptions;
-	for(CVoteOptionServer *pSrc = pSelf->m_pVoteOptionFirst; pSrc; pSrc = pSrc->m_pNext)
+	int NumVoteOptions = pVoteOptions->m_NumVoteOptions;
+	for(CVoteOptionServer *pSrc = pVoteOptions->m_pVoteOptionFirst; pSrc; pSrc = pSrc->m_pNext)
 	{
 		if(pSrc == pOption)
 			continue;
@@ -3843,11 +3875,11 @@ void CGameContext::ConRemoveVote(IConsole::IResult *pResult, void *pUserData)
 	}
 
 	// clean up
-	delete pSelf->m_pVoteOptionHeap;
-	pSelf->m_pVoteOptionHeap = pVoteOptionHeap;
-	pSelf->m_pVoteOptionFirst = pVoteOptionFirst;
-	pSelf->m_pVoteOptionLast = pVoteOptionLast;
-	pSelf->m_NumVoteOptions = NumVoteOptions;
+	delete pVoteOptions->m_pVoteOptionHeap;
+	pVoteOptions->m_pVoteOptionHeap = pVoteOptionHeap;
+	pVoteOptions->m_pVoteOptionFirst = pVoteOptionFirst;
+	pVoteOptions->m_pVoteOptionLast = pVoteOptionLast;
+	pVoteOptions->m_NumVoteOptions = NumVoteOptions;
 }
 
 void CGameContext::ConForceVote(IConsole::IResult *pResult, void *pUserData)
@@ -3860,7 +3892,7 @@ void CGameContext::ConForceVote(IConsole::IResult *pResult, void *pUserData)
 
 	if(str_comp_nocase(pType, "option") == 0)
 	{
-		CVoteOptionServer *pOption = pSelf->m_pVoteOptionFirst;
+		CVoteOptionServer *pOption = pSelf->VoteOptionContext()->m_pVoteOptionFirst;
 		while(pOption)
 		{
 			if(str_comp_nocase(pValue, pOption->m_aDescription) == 0)
@@ -3921,24 +3953,30 @@ void CGameContext::ConForceVote(IConsole::IResult *pResult, void *pUserData)
 void CGameContext::ConClearVotes(IConsole::IResult *pResult, void *pUserData)
 {
 	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
+	CGameContext *pVoteOptions = pSelf->VoteOptionContext();
 
-	CNetMsg_Sv_VoteClearOptions VoteClearOptionsMsg;
-	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
+	if(pSelf->MultiWorld())
 	{
-		if(pSelf->m_apPlayers[ClientId])
-			pSelf->Server()->SendPackMsg(&VoteClearOptionsMsg, MSGFLAG_VITAL, ClientId);
+		pSelf->MultiWorld()->RefreshWorldVoteMenus();
 	}
-	pSelf->m_pVoteOptionHeap->Reset();
-	pSelf->m_pVoteOptionFirst = nullptr;
-	pSelf->m_pVoteOptionLast = nullptr;
-	pSelf->m_NumVoteOptions = 0;
-
-	// reset sending of vote options
-	for(auto &pPlayer : pSelf->m_apPlayers)
+	else
 	{
-		if(pPlayer)
-			pPlayer->m_SendVoteIndex = 0;
+		CNetMsg_Sv_VoteClearOptions VoteClearOptionsMsg;
+		for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
+		{
+			if(pSelf->m_apPlayers[ClientId])
+				pSelf->Server()->SendPackMsg(&VoteClearOptionsMsg, MSGFLAG_VITAL, ClientId);
+		}
+		for(auto &pPlayer : pSelf->m_apPlayers)
+		{
+			if(pPlayer)
+				pPlayer->m_SendVoteIndex = 0;
+		}
 	}
+	pVoteOptions->m_pVoteOptionHeap->Reset();
+	pVoteOptions->m_pVoteOptionFirst = nullptr;
+	pVoteOptions->m_pVoteOptionLast = nullptr;
+	pVoteOptions->m_NumVoteOptions = 0;
 }
 
 struct CMapNameItem
@@ -4041,6 +4079,7 @@ void CGameContext::ConVote(IConsole::IResult *pResult, void *pUserData)
 void CGameContext::ConVotes(IConsole::IResult *pResult, void *pUserData)
 {
 	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
+	const CGameContext *pVoteOptions = pSelf->VoteOptionContext();
 
 	int Page = pResult->NumArguments() > 0 ? pResult->GetInteger(0) : 0;
 	static const int s_EntriesPerPage = 20;
@@ -4049,7 +4088,7 @@ void CGameContext::ConVotes(IConsole::IResult *pResult, void *pUserData)
 
 	char aBuf[512];
 	int Count = 0;
-	for(CVoteOptionServer *pOption = pSelf->m_pVoteOptionFirst; pOption; pOption = pOption->m_pNext, Count++)
+	for(const CVoteOptionServer *pOption = pVoteOptions->m_pVoteOptionFirst; pOption; pOption = pOption->m_pNext, Count++)
 	{
 		if(Count < Start || Count >= End)
 		{

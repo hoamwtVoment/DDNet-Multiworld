@@ -9,7 +9,6 @@
 #include <bitset>
 #include <map>
 #include <memory>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -59,12 +58,13 @@ class CMultiWorldGameServer final : public IGameServer
 	std::map<int, CWorld> m_Worlds;
 	std::map<std::string, CReconnectState> m_ReconnectStates;
 	std::map<int, std::string> m_PendingMapChanges;
-	std::set<int> m_PendingWorldRemovals;
+	std::map<int, bool> m_PendingWorldRemovals;
 	std::array<int, MAX_CLIENTS> m_aClientWorldIds{};
 	std::array<EReconnectFeedback, MAX_CLIENTS> m_aReconnectFeedback{};
 	std::array<int, MAX_CLIENTS> m_aReconnectFeedbackWorld{};
 	std::array<CWorldInvite, MAX_CLIENTS> m_aWorldInvites{};
 	std::array<std::bitset<MAX_CLIENTS>, MAX_CLIENTS> m_aSixupRemoteKnown{};
+	std::array<int, MAX_CLIENTS> m_aExpandedWorldVoteIds{};
 	int m_ActiveWorldId = -1;
 	bool m_Initialized = false;
 
@@ -86,8 +86,9 @@ class CMultiWorldGameServer final : public IGameServer
 	const CGameContext *ContextForClient(int ClientId) const;
 	bool InitializeWorld(CWorld &World);
 	void ShutdownWorld(CWorld &World);
+	int NextWorldId() const;
 	bool AddWorld(int WorldId, const char *pMapName, int MaxPlayers);
-	bool RemoveWorld(int WorldId);
+	bool RemoveWorld(int WorldId, bool Force = false);
 	bool SetWorldMap(int WorldId, const char *pMapName);
 	bool SetWorldMaxPlayers(int WorldId, int MaxPlayers);
 	void PrintWorld(const CWorld &World) const;
@@ -103,6 +104,7 @@ class CMultiWorldGameServer final : public IGameServer
 	void ExpireWorldInvites();
 	void ClearWorldInvite(int ClientId);
 	void SendGlobalChat(const char *pText, int VersionFlags = CGameContext::FLAG_SIX | CGameContext::FLAG_SIXUP);
+	void SendGlobalPlayerChat(int ClientId, const char *pText);
 	bool AnyVoteActive() const;
 
 	static void ConWorldAdd(IConsole::IResult *pResult, void *pUserData);
@@ -116,7 +118,8 @@ class CMultiWorldGameServer final : public IGameServer
 	static void ConWorldSpectatePlayer(IConsole::IResult *pResult, void *pUserData);
 	static void ConWorldInvite(IConsole::IResult *pResult, void *pUserData);
 	static void ConWorldInviteResponse(IConsole::IResult *pResult, void *pUserData);
-	static void ConchainWorldVoteMenu(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
+	static void ConGlobal(IConsole::IResult *pResult, void *pUserData);
+	static void ConchainWorldDebug(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 
 public:
 	CMultiWorldGameServer();
@@ -133,9 +136,9 @@ public:
 	CPlayer *Player(int ClientId);
 	const CPlayer *Player(int ClientId) const;
 	int WorldPlayerCount(int WorldId) const;
-	int WorldCount() const { return (int)m_Worlds.size(); }
-	bool FormatWorldVoteDescription(int Index, char *pBuffer, int BufferSize) const;
-	bool ParseWorldVoteDescription(const char *pDescription, int *pWorldId) const;
+	int WorldVoteOptionCount(int ClientId) const;
+	bool FormatWorldVoteDescription(int ClientId, int Index, char *pBuffer, int BufferSize) const;
+	bool HandleWorldVoteOption(int ClientId, const char *pDescription);
 	void ResetClientVoteMenu(int ClientId);
 	void RefreshSixupRemoteClientInfo(int ClientId);
 	bool GlobalVoteActive() const;
