@@ -2,6 +2,7 @@
 
 #include <base/log.h>
 #include <base/mem.h>
+#include <base/secure.h>
 #include <base/str.h>
 #include <base/time.h>
 
@@ -221,6 +222,8 @@ bool CMultiWorldGameServer::RemoveWorld(int WorldId, bool Force)
 {
 	if(WorldId == 0 && !Force)
 		return false;
+	if(WorldId == 0 && Force && !g_Config.m_SvWorldDebug)
+		return false;
 	if(GlobalVoteActive())
 	{
 		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "cannot remove a world while a global vote is active");
@@ -236,7 +239,6 @@ bool CMultiWorldGameServer::RemoveWorld(int WorldId, bool Force)
 	}
 	if(WorldId == 0)
 	{
-		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "FORCE removing main world 0; server invariants are now intentionally broken");
 		ShutdownWorld(*pWorld);
 		m_Worlds.erase(WorldId);
 		for(int &ExpandedWorldId : m_aExpandedWorldVoteIds)
@@ -1349,6 +1351,63 @@ void CMultiWorldGameServer::ConWorldRemove(IConsole::IResult *pResult, void *pUs
 	auto *pSelf = static_cast<CMultiWorldGameServer *>(pUserData);
 	const int WorldId = pResult->GetInteger(0);
 	const bool Force = pResult->NumArguments() > 1 && pResult->GetInteger(1) != 0;
+	const int ClientId = pResult->m_ClientId;
+
+	if(WorldId == 0 && Force)
+	{
+		static const char *s_apWarnings[] = {
+			"Are you sure you wanna do that?",
+			"You know what you're doing, right?",
+			"This is probably a bad idea.?",
+			"This is your last chance to change your mind, or I'll kill you.",
+			"我错了爷爷",
+			"Are you trying to break the server?",
+			"Bold move. Confirm?",
+		};
+		static const char *s_apFarewells[] = {
+			"There goes your CGameContext!",
+			"World 0 has been freed. Hope nobody uses it.",
+			"This is all your fault...",
+			"Like the grenade",
+			"How",
+		};
+
+		auto SendToExecutor = [&](const char *pMessage) {
+			if(in_range(ClientId, 0, MAX_CLIENTS - 1) && pSelf->Player(ClientId))
+				pSelf->ContextForClient(ClientId)->SendChatTarget(ClientId, pMessage);
+		};
+
+		if(!g_Config.m_SvWorldDebug)
+		{
+			SendToExecutor(s_apWarnings[secure_rand_below((int)(sizeof(s_apWarnings) / sizeof(s_apWarnings[0])))]);
+			return;
+		}
+
+		if(!pSelf->FindWorld(0) || pSelf->GlobalVoteActive())
+		{
+			if(!pSelf->RemoveWorld(0, true))
+				pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "failed to remove world");
+			return;
+		}
+
+		SendToExecutor(s_apFarewells[secure_rand_below((int)(sizeof(s_apFarewells) / sizeof(s_apFarewells[0])))]);
+
+		char aMessage[256];
+		const char *pExecutor = in_range(ClientId, 0, MAX_CLIENTS - 1) && pSelf->Server()->ClientName(ClientId)[0] ?
+			pSelf->Server()->ClientName(ClientId) :
+			"server console";
+		str_format(aMessage, sizeof(aMessage), "World0 just finished itself thanks to %s!", pExecutor);
+		for(int TargetId = 0; TargetId < MAX_CLIENTS; TargetId++)
+		{
+			if(TargetId != ClientId && pSelf->Player(TargetId))
+				pSelf->ContextForClient(TargetId)->SendChatTarget(TargetId, aMessage);
+		}
+
+		if(!pSelf->RemoveWorld(0, true))
+			pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "failed to remove world");
+		return;
+	}
+
 	if(WorldId == 0 && !Force)
 		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "world 0 is the main world and cannot be removed");
 	else if(!pSelf->RemoveWorld(WorldId, Force))
