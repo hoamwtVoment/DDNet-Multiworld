@@ -819,7 +819,7 @@ bool CMultiWorldGameServer::HandleWorldVoteOption(int ClientId, const char *pDes
 				if(GlobalVoteActive())
 					ContextForClient(ClientId)->SendChatTarget(ClientId, "Wait for the global vote to end before reloading world 0.");
 				else
-					Server()->ChangeMap(World.m_MapName.c_str());
+					Server()->ReloadMap();
 			}
 			else
 			{
