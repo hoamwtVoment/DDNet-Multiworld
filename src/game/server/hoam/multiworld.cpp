@@ -1372,14 +1372,19 @@ void CMultiWorldGameServer::ConWorldRemove(IConsole::IResult *pResult, void *pUs
 			"How",
 		};
 
-		auto SendToExecutor = [&](const char *pMessage) {
-			if(in_range(ClientId, 0, MAX_CLIENTS - 1) && pSelf->Player(ClientId))
-				pSelf->ContextForClient(ClientId)->SendChatTarget(ClientId, pMessage);
+		auto SendImmediateChat = [&](int TargetId, const char *pMessage) {
+			if(!in_range(TargetId, 0, MAX_CLIENTS - 1) || !pSelf->Server()->ClientIngame(TargetId))
+				return;
+			CNetMsg_Sv_Chat Msg;
+			Msg.m_Team = 0;
+			Msg.m_ClientId = -1;
+			Msg.m_pMessage = pMessage;
+			pSelf->Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_FLUSH | MSGFLAG_NORECORD, TargetId);
 		};
 
 		if(!g_Config.m_SvWorldDebug)
 		{
-			SendToExecutor(s_apWarnings[secure_rand_below((int)(sizeof(s_apWarnings) / sizeof(s_apWarnings[0])))]);
+			SendImmediateChat(ClientId, s_apWarnings[secure_rand_below((int)(sizeof(s_apWarnings) / sizeof(s_apWarnings[0])))]);
 			return;
 		}
 
@@ -1390,7 +1395,7 @@ void CMultiWorldGameServer::ConWorldRemove(IConsole::IResult *pResult, void *pUs
 			return;
 		}
 
-		SendToExecutor(s_apFarewells[secure_rand_below((int)(sizeof(s_apFarewells) / sizeof(s_apFarewells[0])))]);
+		SendImmediateChat(ClientId, s_apFarewells[secure_rand_below((int)(sizeof(s_apFarewells) / sizeof(s_apFarewells[0])))]);
 
 		char aMessage[256];
 		const char *pExecutor = in_range(ClientId, 0, MAX_CLIENTS - 1) && pSelf->Server()->ClientName(ClientId)[0] ?
@@ -1399,8 +1404,8 @@ void CMultiWorldGameServer::ConWorldRemove(IConsole::IResult *pResult, void *pUs
 		str_format(aMessage, sizeof(aMessage), "World0 just finished itself thanks to %s!", pExecutor);
 		for(int TargetId = 0; TargetId < MAX_CLIENTS; TargetId++)
 		{
-			if(TargetId != ClientId && pSelf->Player(TargetId))
-				pSelf->ContextForClient(TargetId)->SendChatTarget(TargetId, aMessage);
+			if(TargetId != ClientId)
+				SendImmediateChat(TargetId, aMessage);
 		}
 
 		if(!pSelf->RemoveWorld(0, true))
