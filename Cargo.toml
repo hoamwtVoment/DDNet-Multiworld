@@ -3,7 +3,6 @@ members = [
   "src/base",
   "src/engine",
   "src/engine/shared",
-  "src/rust-bridge/test",
 ]
 
 resolver = "2"

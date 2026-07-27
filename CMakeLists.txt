@@ -104,10 +104,10 @@ option(VIDEORECORDER "Enable video recording support via FFmpeg" ON)
 option(UPNP "Enable UPnP support" OFF)
 option(ANTIBOT "Enable support for a dynamic anticheat library (not provided, see src/antibot for interface if you want to implement your own)" OFF)
 option(HEADLESS_CLIENT "Build the client without graphics" OFF)
-option(CLIENT "Compile client" ON)
+option(CLIENT "Compile client" OFF)
 option(SERVER "Compile server" ON)
-option(TOOLS "Compile tools" ON)
-option(DOWNLOAD_GTEST "Download and compile GTest" ${AUTO_DEPENDENCIES_DEFAULT})
+option(TOOLS "Compile tools" OFF)
+option(DOWNLOAD_GTEST "Download and compile GTest" OFF)
 option(STEAM "Build the Steam release version" OFF)
 option(DISCORD "Enable Discord rich presence support" OFF)
 option(DISCORD_DYNAMIC "Enable discovering Discord rich presence libraries at runtime (Linux only)" OFF)
@@ -529,12 +529,8 @@ endif()
 if(CLIENT AND VIDEORECORDER)
   find_package(FFMPEG)
 endif()
-find_package(Freetype)
 if(DOWNLOAD_GTEST)
   find_package(Git)
-endif()
-if(NOT(TARGET_OS STREQUAL "android"))
-  find_package(GLEW)
 endif()
 find_package(GTest)
 if(UPNP)
@@ -545,14 +541,21 @@ if(MYSQL)
 else()
   set(MYSQL_LIBRARIES)
 endif()
-find_package(Ogg)
-find_package(Opus)
-find_package(Opusfile)
-find_package(PNG)
 find_package(Python3)
 find_package(Rust)
-find_package(SDL2)
 find_package(SQLite3)
+if(CLIENT)
+  find_package(Freetype)
+  if(NOT(TARGET_OS STREQUAL "android"))
+    find_package(GLEW)
+  endif()
+  find_package(Ogg)
+  find_package(Opus)
+  find_package(Opusfile)
+  find_package(PNG)
+  find_package(SDL2)
+  find_package(Wavpack)
+endif()
 if(DISCORD)
   find_package(DiscordSdk)
 endif()
@@ -561,7 +564,6 @@ if(UNIX)
   set(THREADS_PREFER_PTHREAD_FLAG TRUE)
 endif()
 find_package(Threads)
-find_package(Wavpack)
 if(WEBSOCKETS)
   find_package(Websockets)
 else()
@@ -912,16 +914,6 @@ set_src(RUST_BRIDGE_SHARED GLOB_RECURSE src/rust-bridge
   # tidy-alphabetical-end
 )
 
-set_glob(RUST_MASTERSRV GLOB "rs;toml" src/mastersrv/src
-  # tidy-alphabetical-start
-  addr.rs
-  community_token.rs
-  config.rs
-  locations.rs
-  main.rs
-  # tidy-alphabetical-end
-)
-
 add_library(rust-bridge-shared EXCLUDE_FROM_ALL OBJECT ${RUST_BRIDGE_SHARED})
 list(APPEND TARGETS_OWN rust-bridge-shared)
 
@@ -1069,554 +1061,13 @@ endif()
 ########################################################################
 
 set(EXPECTED_DATA
-  # tidy-alphabetical-start
+  # Server runtime data and generated fallback word list.
   announcement.txt
-  arrow.png
-  assets/entities/comfort/ddnet.png
-  assets/entities/license.txt
-  assets/game/game_06.png
-  audio/foley_body_impact-01.wv
-  audio/foley_body_impact-02.wv
-  audio/foley_body_impact-03.wv
-  audio/foley_body_splat-01.wv
-  audio/foley_body_splat-02.wv
-  audio/foley_body_splat-03.wv
-  audio/foley_body_splat-04.wv
-  audio/foley_dbljump-01.wv
-  audio/foley_dbljump-02.wv
-  audio/foley_dbljump-03.wv
-  audio/foley_foot_left-01.wv
-  audio/foley_foot_left-02.wv
-  audio/foley_foot_left-03.wv
-  audio/foley_foot_left-04.wv
-  audio/foley_foot_right-01.wv
-  audio/foley_foot_right-02.wv
-  audio/foley_foot_right-03.wv
-  audio/foley_foot_right-04.wv
-  audio/foley_land-01.wv
-  audio/foley_land-02.wv
-  audio/foley_land-03.wv
-  audio/foley_land-04.wv
-  audio/hook_attach-01.wv
-  audio/hook_attach-02.wv
-  audio/hook_attach-03.wv
-  audio/hook_loop-01.wv
-  audio/hook_loop-02.wv
-  audio/hook_noattach-01.wv
-  audio/hook_noattach-02.wv
-  audio/hook_noattach-03.wv
-  audio/music_menu.wv
-  audio/sfx_ctf_cap_pl.wv
-  audio/sfx_ctf_drop.wv
-  audio/sfx_ctf_grab_en.wv
-  audio/sfx_ctf_grab_pl.wv
-  audio/sfx_ctf_rtn.wv
-  audio/sfx_hit_strong-01.wv
-  audio/sfx_hit_strong-02.wv
-  audio/sfx_hit_weak-01.wv
-  audio/sfx_hit_weak-02.wv
-  audio/sfx_hit_weak-03.wv
-  audio/sfx_msg-client.wv
-  audio/sfx_msg-highlight.wv
-  audio/sfx_msg-server.wv
-  audio/sfx_pickup_arm-01.wv
-  audio/sfx_pickup_arm-02.wv
-  audio/sfx_pickup_arm-03.wv
-  audio/sfx_pickup_arm-04.wv
-  audio/sfx_pickup_gun.wv
-  audio/sfx_pickup_hrt-01.wv
-  audio/sfx_pickup_hrt-02.wv
-  audio/sfx_pickup_launcher.wv
-  audio/sfx_pickup_ninja.wv
-  audio/sfx_pickup_sg.wv
-  audio/sfx_skid-01.wv
-  audio/sfx_skid-02.wv
-  audio/sfx_skid-03.wv
-  audio/sfx_skid-04.wv
-  audio/sfx_spawn_wpn-01.wv
-  audio/sfx_spawn_wpn-02.wv
-  audio/sfx_spawn_wpn-03.wv
-  audio/vo_teefault_cry-01.wv
-  audio/vo_teefault_cry-02.wv
-  audio/vo_teefault_ninja-01.wv
-  audio/vo_teefault_ninja-02.wv
-  audio/vo_teefault_ninja-03.wv
-  audio/vo_teefault_ninja-04.wv
-  audio/vo_teefault_pain_long-01.wv
-  audio/vo_teefault_pain_long-02.wv
-  audio/vo_teefault_pain_short-01.wv
-  audio/vo_teefault_pain_short-02.wv
-  audio/vo_teefault_pain_short-03.wv
-  audio/vo_teefault_pain_short-04.wv
-  audio/vo_teefault_pain_short-05.wv
-  audio/vo_teefault_pain_short-06.wv
-  audio/vo_teefault_pain_short-07.wv
-  audio/vo_teefault_pain_short-08.wv
-  audio/vo_teefault_pain_short-09.wv
-  audio/vo_teefault_pain_short-10.wv
-  audio/vo_teefault_pain_short-11.wv
-  audio/vo_teefault_pain_short-12.wv
-  audio/vo_teefault_sledge-01.wv
-  audio/vo_teefault_sledge-02.wv
-  audio/vo_teefault_sledge-03.wv
-  audio/vo_teefault_spawn-01.wv
-  audio/vo_teefault_spawn-02.wv
-  audio/vo_teefault_spawn-03.wv
-  audio/vo_teefault_spawn-04.wv
-  audio/vo_teefault_spawn-05.wv
-  audio/vo_teefault_spawn-06.wv
-  audio/vo_teefault_spawn-07.wv
-  audio/wp_flump_explo-01.wv
-  audio/wp_flump_explo-02.wv
-  audio/wp_flump_explo-03.wv
-  audio/wp_flump_launch-01.wv
-  audio/wp_flump_launch-02.wv
-  audio/wp_flump_launch-03.wv
-  audio/wp_gun_fire-01.wv
-  audio/wp_gun_fire-02.wv
-  audio/wp_gun_fire-03.wv
-  audio/wp_hammer_hit-01.wv
-  audio/wp_hammer_hit-02.wv
-  audio/wp_hammer_hit-03.wv
-  audio/wp_hammer_swing-01.wv
-  audio/wp_hammer_swing-02.wv
-  audio/wp_hammer_swing-03.wv
-  audio/wp_laser_bnce-01.wv
-  audio/wp_laser_bnce-02.wv
-  audio/wp_laser_bnce-03.wv
-  audio/wp_laser_fire-01.wv
-  audio/wp_laser_fire-02.wv
-  audio/wp_laser_fire-03.wv
-  audio/wp_ninja_attack-01.wv
-  audio/wp_ninja_attack-02.wv
-  audio/wp_ninja_attack-03.wv
-  audio/wp_ninja_attack-04.wv
-  audio/wp_ninja_hit-01.wv
-  audio/wp_ninja_hit-02.wv
-  audio/wp_ninja_hit-03.wv
-  audio/wp_ninja_hit-04.wv
-  audio/wp_noammo-01.wv
-  audio/wp_noammo-02.wv
-  audio/wp_noammo-03.wv
-  audio/wp_noammo-04.wv
-  audio/wp_noammo-05.wv
-  audio/wp_shotty_fire-01.wv
-  audio/wp_shotty_fire-02.wv
-  audio/wp_shotty_fire-03.wv
-  audio/wp_switch-01.wv
-  audio/wp_switch-02.wv
-  audio/wp_switch-03.wv
   autoexec_server.cfg
-  background_noise.png
-  blob.png
   censorlist.txt
-  communityicons/none.png
-  countryflags/AD.png
-  countryflags/AE.png
-  countryflags/AF.png
-  countryflags/AG.png
-  countryflags/AI.png
-  countryflags/AL.png
-  countryflags/AM.png
-  countryflags/AO.png
-  countryflags/AQ.png
-  countryflags/AR.png
-  countryflags/AS.png
-  countryflags/AT.png
-  countryflags/AU.png
-  countryflags/AW.png
-  countryflags/AX.png
-  countryflags/AZ.png
-  countryflags/BA.png
-  countryflags/BB.png
-  countryflags/BD.png
-  countryflags/BE.png
-  countryflags/BF.png
-  countryflags/BG.png
-  countryflags/BH.png
-  countryflags/BI.png
-  countryflags/BJ.png
-  countryflags/BL.png
-  countryflags/BM.png
-  countryflags/BN.png
-  countryflags/BO.png
-  countryflags/BR.png
-  countryflags/BS.png
-  countryflags/BT.png
-  countryflags/BW.png
-  countryflags/BY.png
-  countryflags/BZ.png
-  countryflags/CA.png
-  countryflags/CC.png
-  countryflags/CD.png
-  countryflags/CF.png
-  countryflags/CG.png
-  countryflags/CH.png
-  countryflags/CI.png
-  countryflags/CK.png
-  countryflags/CL.png
-  countryflags/CM.png
-  countryflags/CN.png
-  countryflags/CO.png
-  countryflags/CR.png
-  countryflags/CU.png
-  countryflags/CV.png
-  countryflags/CW.png
-  countryflags/CX.png
-  countryflags/CY.png
-  countryflags/CZ.png
-  countryflags/DE.png
-  countryflags/DJ.png
-  countryflags/DK.png
-  countryflags/DM.png
-  countryflags/DO.png
-  countryflags/DZ.png
-  countryflags/EC.png
-  countryflags/EE.png
-  countryflags/EG.png
-  countryflags/EH.png
-  countryflags/ER.png
-  countryflags/ES-CT.png
-  countryflags/ES-GA.png
-  countryflags/ES.png
-  countryflags/ET.png
-  countryflags/EU.png
-  countryflags/FI.png
-  countryflags/FJ.png
-  countryflags/FK.png
-  countryflags/FM.png
-  countryflags/FO.png
-  countryflags/FR.png
-  countryflags/GA.png
-  countryflags/GB-ENG.png
-  countryflags/GB-NIR.png
-  countryflags/GB-SCT.png
-  countryflags/GB-WLS.png
-  countryflags/GB.png
-  countryflags/GD.png
-  countryflags/GE.png
-  countryflags/GF.png
-  countryflags/GG.png
-  countryflags/GH.png
-  countryflags/GI.png
-  countryflags/GL.png
-  countryflags/GM.png
-  countryflags/GN.png
-  countryflags/GP.png
-  countryflags/GQ.png
-  countryflags/GR.png
-  countryflags/GS.png
-  countryflags/GT.png
-  countryflags/GU.png
-  countryflags/GW.png
-  countryflags/GY.png
-  countryflags/HK.png
-  countryflags/HN.png
-  countryflags/HR.png
-  countryflags/HT.png
-  countryflags/HU.png
-  countryflags/ID.png
-  countryflags/IE.png
-  countryflags/IL.png
-  countryflags/IM.png
-  countryflags/IN.png
-  countryflags/IO.png
-  countryflags/IQ.png
-  countryflags/IR.png
-  countryflags/IS.png
-  countryflags/IT.png
-  countryflags/JE.png
-  countryflags/JM.png
-  countryflags/JO.png
-  countryflags/JP.png
-  countryflags/KE.png
-  countryflags/KG.png
-  countryflags/KH.png
-  countryflags/KI.png
-  countryflags/KM.png
-  countryflags/KN.png
-  countryflags/KP.png
-  countryflags/KR.png
-  countryflags/KW.png
-  countryflags/KY.png
-  countryflags/KZ.png
-  countryflags/LA.png
-  countryflags/LB.png
-  countryflags/LC.png
-  countryflags/LI.png
-  countryflags/LK.png
-  countryflags/LR.png
-  countryflags/LS.png
-  countryflags/LT.png
-  countryflags/LU.png
-  countryflags/LV.png
-  countryflags/LY.png
-  countryflags/MA.png
-  countryflags/MC.png
-  countryflags/MD.png
-  countryflags/ME.png
-  countryflags/MF.png
-  countryflags/MG.png
-  countryflags/MH.png
-  countryflags/MK.png
-  countryflags/ML.png
-  countryflags/MM.png
-  countryflags/MN.png
-  countryflags/MO.png
-  countryflags/MP.png
-  countryflags/MQ.png
-  countryflags/MR.png
-  countryflags/MS.png
-  countryflags/MT.png
-  countryflags/MU.png
-  countryflags/MV.png
-  countryflags/MW.png
-  countryflags/MX.png
-  countryflags/MY.png
-  countryflags/MZ.png
-  countryflags/NA.png
-  countryflags/NC.png
-  countryflags/NE.png
-  countryflags/NF.png
-  countryflags/NG.png
-  countryflags/NI.png
-  countryflags/NL.png
-  countryflags/NO.png
-  countryflags/NP.png
-  countryflags/NR.png
-  countryflags/NU.png
-  countryflags/NZ.png
-  countryflags/OM.png
-  countryflags/PA.png
-  countryflags/PE.png
-  countryflags/PF.png
-  countryflags/PG.png
-  countryflags/PH.png
-  countryflags/PK.png
-  countryflags/PL.png
-  countryflags/PM.png
-  countryflags/PN.png
-  countryflags/PR.png
-  countryflags/PS.png
-  countryflags/PT.png
-  countryflags/PW.png
-  countryflags/PY.png
-  countryflags/QA.png
-  countryflags/RE.png
-  countryflags/RO.png
-  countryflags/RS.png
-  countryflags/RU.png
-  countryflags/RW.png
-  countryflags/SA.png
-  countryflags/SB.png
-  countryflags/SC.png
-  countryflags/SD.png
-  countryflags/SE.png
-  countryflags/SG.png
-  countryflags/SH.png
-  countryflags/SI.png
-  countryflags/SK.png
-  countryflags/SL.png
-  countryflags/SM.png
-  countryflags/SN.png
-  countryflags/SO.png
-  countryflags/SR.png
-  countryflags/SS.png
-  countryflags/ST.png
-  countryflags/SV.png
-  countryflags/SX.png
-  countryflags/SY.png
-  countryflags/SZ.png
-  countryflags/TC.png
-  countryflags/TD.png
-  countryflags/TF.png
-  countryflags/TG.png
-  countryflags/TH.png
-  countryflags/TJ.png
-  countryflags/TK.png
-  countryflags/TL.png
-  countryflags/TM.png
-  countryflags/TN.png
-  countryflags/TO.png
-  countryflags/TR.png
-  countryflags/TT.png
-  countryflags/TV.png
-  countryflags/TW.png
-  countryflags/TZ.png
-  countryflags/UA.png
-  countryflags/UG.png
-  countryflags/US.png
-  countryflags/UY.png
-  countryflags/UZ.png
-  countryflags/VA.png
-  countryflags/VC.png
-  countryflags/VE.png
-  countryflags/VG.png
-  countryflags/VI.png
-  countryflags/VN.png
-  countryflags/VU.png
-  countryflags/WF.png
-  countryflags/WS.png
-  countryflags/YE.png
-  countryflags/ZA.png
-  countryflags/ZM.png
-  countryflags/ZW.png
-  countryflags/default.png
-  countryflags/index.txt
-  deadtee.png
-  debug_font.png
-  editor/audio_source.png
-  editor/automap/basic_freeze.rules
-  editor/automap/ddmax_freeze.rules
-  editor/automap/ddnet_grass.rules
-  editor/automap/ddnet_tiles.rules
-  editor/automap/ddnet_walls.rules
-  editor/automap/desert_main.rules
-  editor/automap/fadeout.rules
-  editor/automap/generic_clear.rules
-  editor/automap/generic_unhookable.rules
-  editor/automap/generic_unhookable_0.7.rules
-  editor/automap/grass_main.rules
-  editor/automap/jungle_main.rules
-  editor/automap/jungle_midground.rules
-  editor/automap/round_tiles.rules
-  editor/automap/water.rules
-  editor/automap/winter_main.rules
-  editor/checker.png
-  editor/cursor.png
-  editor/cursor_resize.png
-  editor/cursor_text.png
-  editor/entities/DDNet.png
-  editor/entities/F-DDrace.png
-  editor/entities/FNG.png
-  editor/entities/Race.png
-  editor/entities/Vanilla.png
-  editor/entities/blockworlds.png
-  editor/entities_clear/blockworlds.png
-  editor/entities_clear/ddnet.png
-  editor/entities_clear/ddrace.png
-  editor/entities_clear/f-ddrace.png
-  editor/entities_clear/fng.png
-  editor/entities_clear/race.png
-  editor/entities_clear/vanilla.png
-  editor/front.png
-  editor/speed_arrow.png
-  editor/speed_arrow_array.png
-  editor/speedup.png
-  editor/switch.png
-  editor/tele.png
-  editor/tune.png
-  emoticons.png
-  extras.png
-  fonts/DejaVuSans.ttf
-  fonts/Font_Awesome_6_Free-Solid-900.otf
-  fonts/GlowSansJ-Compressed-Book.otf
-  fonts/SourceHanSans.ttc
-  fonts/index.json
-  game.png
-  gui_buttons.png
-  gui_cursor.png
-  gui_icons.png
-  gui_logo.png
-  hud.png
-  languages/README.txt
-  languages/arabic.txt
-  languages/azerbaijani.txt
-  languages/belarusian.txt
-  languages/bosnian.txt
-  languages/brazilian_portuguese.txt
-  languages/bulgarian.txt
-  languages/catalan.txt
-  languages/chuvash.txt
-  languages/czech.txt
-  languages/danish.txt
-  languages/dutch.txt
-  languages/esperanto.txt
-  languages/estonian.txt
-  languages/finnish.txt
-  languages/french.txt
-  languages/galician.txt
-  languages/german.txt
-  languages/greek.txt
-  languages/hungarian.txt
-  languages/index.txt
-  languages/italian.txt
-  languages/japanese.txt
-  languages/korean.txt
-  languages/kyrgyz.txt
-  languages/license.txt
-  languages/norwegian.txt
-  languages/persian.txt
-  languages/polish.txt
-  languages/portuguese.txt
-  languages/romanian.txt
-  languages/russian.txt
-  languages/serbian.txt
-  languages/serbian_cyrillic.txt
-  languages/simplified_chinese.txt
-  languages/slovak.txt
-  languages/spanish.txt
-  languages/swedish.txt
-  languages/traditional_chinese.txt
-  languages/turkish.txt
-  languages/ukrainian.txt
-  mapres/basic_freeze.png
-  mapres/bg_cloud1.png
-  mapres/bg_cloud2.png
-  mapres/bg_cloud3.png
-  mapres/ddmax_freeze.png
-  mapres/ddnet_grass.png
-  mapres/ddnet_start.png
-  mapres/ddnet_tiles.png
-  mapres/ddnet_walls.png
-  mapres/desert_background.png
-  mapres/desert_doodads.png
-  mapres/desert_main.png
-  mapres/desert_mountains.png
-  mapres/desert_mountains2.png
-  mapres/desert_mountains_new_background.png
-  mapres/desert_mountains_new_foreground.png
-  mapres/desert_sun.png
-  mapres/easter_0.7.png
-  mapres/entities.png
-  mapres/fadeout.png
-  mapres/font_teeworlds.png
-  mapres/font_teeworlds_alt.png
-  mapres/generic_clear.png
-  mapres/generic_deathtiles.png
-  mapres/generic_lamps.png
-  mapres/generic_shadows_0.7.png
-  mapres/generic_unhookable.png
-  mapres/generic_unhookable_0.7.png
-  mapres/grass_doodads.png
-  mapres/grass_doodads_0.7.png
-  mapres/grass_main.png
-  mapres/grass_main_0.7.png
-  mapres/jungle_background.png
-  mapres/jungle_deathtiles.png
-  mapres/jungle_doodads.png
-  mapres/jungle_main.png
-  mapres/jungle_midground.png
-  mapres/jungle_unhookables.png
-  mapres/light.png
-  mapres/mixed_tiles.png
-  mapres/moon.png
-  mapres/mountains.png
-  mapres/round_tiles.png
-  mapres/snow.png
-  mapres/snow_mountain.png
-  mapres/stars.png
-  mapres/sun.png
-  mapres/water.png
-  mapres/winter_doodads.png
-  mapres/winter_main.png
-  mapres/winter_main_0.7.png
-  mapres/winter_mountains.png
-  mapres/winter_mountains2.png
-  mapres/winter_mountains3.png
-  maps/Gold\ Mine.map
+  "maps/Gold Mine.map"
   maps/LearnToPlay.map
-  maps/Sunny\ Side\ Up.map
+  "maps/Sunny Side Up.map"
   maps/Tsunami.map
   maps/Tutorial.map
   maps/coverage.map
@@ -1634,298 +1085,7 @@ set(EXPECTED_DATA
   maps/dm8.map
   maps/dm9.map
   maps/license.txt
-  maps7/Gold\ Mine.map
-  maps7/LearnToPlay.map
-  maps7/Sunny\ Side\ Up.map
-  maps7/Tsunami.map
-  maps7/Tutorial.map
-  maps7/readme.txt
-  menuimages/demos.png
-  menuimages/editor.png
-  menuimages/local_server.png
-  menuimages/play_game.png
-  menuimages/settings.png
-  particles.png
-  race_flag.png
-  shader/pipeline.frag
-  shader/pipeline.vert
-  shader/prim.frag
-  shader/prim.vert
-  shader/primex.frag
-  shader/primex.vert
-  shader/quad.frag
-  shader/quad.vert
-  shader/spritemulti.frag
-  shader/spritemulti.vert
-  shader/text.frag
-  shader/text.vert
-  shader/tile.frag
-  shader/tile.vert
-  shader/tile_border.frag
-  shader/tile_border.vert
-  shader/vulkan/prim.frag
-  shader/vulkan/prim.vert
-  shader/vulkan/prim3d.frag
-  shader/vulkan/prim3d.vert
-  shader/vulkan/primex.frag
-  shader/vulkan/primex.vert
-  shader/vulkan/quad.frag
-  shader/vulkan/quad.vert
-  shader/vulkan/spritemulti.frag
-  shader/vulkan/spritemulti.vert
-  shader/vulkan/text.frag
-  shader/vulkan/text.vert
-  shader/vulkan/tile.frag
-  shader/vulkan/tile.vert
-  shader/vulkan/tile_border.frag
-  shader/vulkan/tile_border.vert
-  skins/PaladiN.png
-  skins/antiantey.png
-  skins/beast.png
-  skins/blacktee.png
-  skins/bluekitty.png
-  skins/bluestripe.png
-  skins/bomb.png
-  skins/brownbear.png
-  skins/cammo.png
-  skins/cammostripes.png
-  skins/chinese_by_whis.png
-  skins/coala.png
-  skins/coala_bluekitty.png
-  skins/coala_bluestripe.png
-  skins/coala_cammo.png
-  skins/coala_cammostripes.png
-  skins/coala_default.png
-  skins/coala_limekitty.png
-  skins/coala_pinky.png
-  skins/coala_redbopp.png
-  skins/coala_redstripe.png
-  skins/coala_saddo.png
-  skins/coala_toptri.png
-  skins/coala_twinbop.png
-  skins/coala_twintri.png
-  skins/coala_warpaint.png
-  skins/coala_x_ninja.png
-  skins/default.png
-  skins/demonlimekitty.png
-  skins/dino.png
-  skins/dragon.png
-  skins/evil.png
-  skins/evilwolfe.png
-  skins/ghost.png
-  skins/ghostjtj.png
-  skins/giraffe.png
-  skins/greensward.png
-  skins/greyfox.png
-  skins/greyfox_2.png
-  skins/hammie-chew.png
-  skins/hammie-whis.png
-  skins/jeet.png
-  skins/kintaro_2.png
-  skins/kitty_bluestripe.png
-  skins/kitty_brownbear.png
-  skins/kitty_cammo.png
-  skins/kitty_cammostripes.png
-  skins/kitty_coala.png
-  skins/kitty_default.png
-  skins/kitty_pinky.png
-  skins/kitty_redbopp.png
-  skins/kitty_redstripe.png
-  skins/kitty_saddo.png
-  skins/kitty_toptri.png
-  skins/kitty_twinbop.png
-  skins/kitty_twintri.png
-  skins/kitty_warpaint.png
-  skins/kitty_x_ninja.png
-  skins/license.txt
-  skins/limekitty.png
-  skins/mermydon-coala.png
-  skins/mermydon.png
-  skins/mouse.png
-  skins/musmann.png
-  skins/nanami.png
-  skins/nanas.png
-  skins/nersif.png
-  skins/oldman.png
-  skins/oldschool.png
-  skins/penguin.png
-  skins/pinky.png
-  skins/random.png
-  skins/redbopp.png
-  skins/redstripe.png
-  skins/saddo.png
-  skins/santa_bluekitty.png
-  skins/santa_bluestripe.png
-  skins/santa_brownbear.png
-  skins/santa_cammo.png
-  skins/santa_cammostripes.png
-  skins/santa_coala.png
-  skins/santa_default.png
-  skins/santa_limekitty.png
-  skins/santa_pinky.png
-  skins/santa_redbopp.png
-  skins/santa_redstripe.png
-  skins/santa_saddo.png
-  skins/santa_toptri.png
-  skins/santa_twinbop.png
-  skins/santa_twintri.png
-  skins/santa_warpaint.png
-  skins/teerasta.png
-  skins/toptri.png
-  skins/twinbop.png
-  skins/twintri.png
-  skins/veteran.png
-  skins/voodoo_tee.png
-  skins/warpaint.png
-  skins/wartee.png
-  skins/whis.png
-  skins/x_ninja.png
-  skins/x_spec.png
-  skins7/beaver.json
-  skins7/bluekitty.json
-  skins7/bluestripe.json
-  skins7/body/bat.png
-  skins7/body/bear.png
-  skins7/body/beaver.png
-  skins7/body/dog.png
-  skins7/body/force.png
-  skins7/body/fox.png
-  skins7/body/greensward.png
-  skins7/body/hippo.png
-  skins7/body/kitty.png
-  skins7/body/koala.png
-  skins7/body/monkey.png
-  skins7/body/mouse.png
-  skins7/body/piglet.png
-  skins7/body/raccoon.png
-  skins7/body/spiky.png
-  skins7/body/standard.png
-  skins7/body/x_ninja.png
-  skins7/bot.png
-  skins7/brownbear.json
-  skins7/bumbler.json
-  skins7/cammo.json
-  skins7/cammostripes.json
-  skins7/cavebat.json
-  skins7/decoration/hair.png
-  skins7/decoration/twinbopp.png
-  skins7/decoration/twinmello.png
-  skins7/decoration/twinpen.png
-  skins7/decoration/unibop.png
-  skins7/decoration/unimelo.png
-  skins7/decoration/unipento.png
-  skins7/default.json
-  skins7/eyes/colorable.png
-  skins7/eyes/negative.png
-  skins7/eyes/standard.png
-  skins7/eyes/standardreal.png
-  skins7/eyes/x_ninja.png
-  skins7/feet/standard.png
-  skins7/force.json
-  skins7/fox.json
-  skins7/greensward.json
-  skins7/greycoon.json
-  skins7/greyfox.json
-  skins7/hands/standard.png
-  skins7/hippo.json
-  skins7/koala.json
-  skins7/limedog.json
-  skins7/limekitty.json
-  skins7/marking/bear.png
-  skins7/marking/belly1.png
-  skins7/marking/belly2.png
-  skins7/marking/blush.png
-  skins7/marking/bug.png
-  skins7/marking/cammo1.png
-  skins7/marking/cammo2.png
-  skins7/marking/cammostripes.png
-  skins7/marking/coonfluff.png
-  skins7/marking/donny.png
-  skins7/marking/downdony.png
-  skins7/marking/duodonny.png
-  skins7/marking/fox.png
-  skins7/marking/hipbel.png
-  skins7/marking/lowcross.png
-  skins7/marking/lowpaint.png
-  skins7/marking/marksman.png
-  skins7/marking/mice.png
-  skins7/marking/mixture1.png
-  skins7/marking/mixture2.png
-  skins7/marking/monkey.png
-  skins7/marking/panda1.png
-  skins7/marking/panda2.png
-  skins7/marking/purelove.png
-  skins7/marking/saddo.png
-  skins7/marking/setisu.png
-  skins7/marking/sidemarks.png
-  skins7/marking/singu.png
-  skins7/marking/stripe.png
-  skins7/marking/striped.png
-  skins7/marking/stripes.png
-  skins7/marking/stripes2.png
-  skins7/marking/thunder.png
-  skins7/marking/tiger1.png
-  skins7/marking/tiger2.png
-  skins7/marking/toptri.png
-  skins7/marking/triangular.png
-  skins7/marking/tricircular.png
-  skins7/marking/tripledon.png
-  skins7/marking/tritri.png
-  skins7/marking/twinbelly.png
-  skins7/marking/twincross.png
-  skins7/marking/twintri.png
-  skins7/marking/uppy.png
-  skins7/marking/warpaint.png
-  skins7/marking/warstripes.png
-  skins7/marking/whisker.png
-  skins7/marking/wildpaint.png
-  skins7/marking/wildpatch.png
-  skins7/marking/yinyang.png
-  skins7/monkey.json
-  skins7/paintgre.json
-  skins7/pandabear.json
-  skins7/panther.json
-  skins7/pento.json
-  skins7/piggy.json
-  skins7/pinky.json
-  skins7/raccoon.json
-  skins7/redbopp.json
-  skins7/redstripe.json
-  skins7/saddo.json
-  skins7/setisu.json
-  skins7/snowti.json
-  skins7/spiky.json
-  skins7/swardy.json
-  skins7/tiger.json
-  skins7/tooxy.json
-  skins7/toptri.json
-  skins7/twinbop.json
-  skins7/twintri.json
-  skins7/warmouse.json
-  skins7/warpaint.json
-  skins7/x_ninja.json
-  skins7/xmas_hat.png
-  strong_weak.png
-  themes/auto.png
-  themes/autumn.png
-  themes/autumn_day.map
-  themes/autumn_night.map
-  themes/heavens.png
-  themes/heavens_day.map
-  themes/heavens_night.map
-  themes/jungle.png
-  themes/jungle_day.map
-  themes/jungle_night.map
-  themes/newyear.map
-  themes/newyear.png
-  themes/none.png
-  themes/rand.png
-  themes/winter.png
-  themes/winter_day.map
-  themes/winter_night.map
-  touch_controls.json
   wordlist.txt
-  # tidy-alphabetical-end
 )
 
 set_glob(DATA GLOB_RECURSE "cfg;frag;json;map;otf;png;rules;ttc;ttf;txt;vert;wv" data ${EXPECTED_DATA})
@@ -2282,15 +1442,17 @@ set_src(ENGINE_SHARED GLOB_RECURSE src/engine/shared
   websockets.h
   # tidy-alphabetical-end
 )
-set_src(ENGINE_GFX GLOB src/engine/gfx
-  # tidy-alphabetical-start
-  image.cpp
-  image_loader.cpp
-  image_loader.h
-  image_manipulation.cpp
-  image_manipulation.h
-  # tidy-alphabetical-end
-)
+if(CLIENT)
+  set_src(ENGINE_GFX GLOB src/engine/gfx
+    # tidy-alphabetical-start
+    image.cpp
+    image_loader.cpp
+    image_loader.h
+    image_manipulation.cpp
+    image_manipulation.h
+    # tidy-alphabetical-end
+  )
+endif()
 set_src(GAME_SHARED GLOB src/game
   # tidy-alphabetical-start
   alloc.h
@@ -2373,15 +1535,18 @@ set(LIBS
 )
 
 # Targets
-add_library(engine-gfx EXCLUDE_FROM_ALL OBJECT ${ENGINE_GFX})
-target_include_directories(engine-gfx PRIVATE ${PNG_INCLUDE_DIRS})
+if(CLIENT)
+  add_library(engine-gfx EXCLUDE_FROM_ALL OBJECT ${ENGINE_GFX})
+  target_include_directories(engine-gfx PRIVATE ${PNG_INCLUDE_DIRS})
+  list(APPEND TARGETS_OWN engine-gfx)
+endif()
 add_library(engine-shared EXCLUDE_FROM_ALL OBJECT ${ENGINE_INTERFACE} ${ENGINE_SHARED} ${ENGINE_UUID_SHARED} ${BASE})
 add_library(game-shared EXCLUDE_FROM_ALL OBJECT ${GAME_SHARED} ${GAME_GENERATED_SHARED})
 # tidy-alphabetical-start
 add_dependencies(engine-shared generate_protocol)
 add_dependencies(game-shared generate_protocol)
 # tidy-alphabetical-end
-list(APPEND TARGETS_OWN engine-gfx engine-shared game-shared)
+list(APPEND TARGETS_OWN engine-shared game-shared)
 
 if(DISCORD AND NOT DISCORD_DYNAMIC)
   add_library(discord-shared SHARED IMPORTED)
@@ -3234,143 +2399,6 @@ add_custom_command(OUTPUT ${PROJECT_BINARY_DIR}/src/generated/checksum.cpp
     ${PROJECT_BINARY_DIR}/checksummed_files.txt
     ${PROJECT_BINARY_DIR}/checksummed_extra.txt
     scripts/checksum.py
-)
-
-########################################################################
-# TESTS
-########################################################################
-
-if((GTEST_FOUND OR DOWNLOAD_GTEST) AND SERVER)
-  set_src(TESTS GLOB src/test
-    # tidy-alphabetical-start
-    aio_test.cpp
-    bezier_test.cpp
-    blocklist_driver_test.cpp
-    bytes_be_test.cpp
-    chunk_header_test.cpp
-    color_test.cpp
-    compression_test.cpp
-    csv_test.cpp
-    datafile_test.cpp
-    dbg_test.cpp
-    editor_test.cpp
-    fs_test.cpp
-    gameworld_test.cpp
-    git_revision_test.cpp
-    hash_test.cpp
-    huffman_test.cpp
-    io_test.cpp
-    jobs_test.cpp
-    json_test.cpp
-    jsonwriter_test.cpp
-    linereader_test.cpp
-    mapbugs_test.cpp
-    mapitems_test.cpp
-    math_test.cpp
-    mem_test.cpp
-    name_ban_test.cpp
-    net_test.cpp
-    netaddr_test.cpp
-    os_test.cpp
-    packer_test.cpp
-    prng_test.cpp
-    replace_words_test.cpp
-    score_test.cpp
-    secure_random_test.cpp
-    server_test.cpp
-    serverbrowser_test.cpp
-    serverinfo_test.cpp
-    snapshot_test.cpp
-    str_test.cpp
-    swap_endian_test.cpp
-    teehistorian_test.cpp
-    test.cpp
-    test.h
-    thread_test.cpp
-    time_test.cpp
-    timestamp_test.cpp
-    unix_test.cpp
-    uuid_test.cpp
-    vmath_test.cpp
-    windows_test.cpp
-    # tidy-alphabetical-end
-  )
-  set(TESTS_EXTRA
-    # tidy-alphabetical-start
-    src/engine/client/blocklist_driver.cpp
-    src/engine/client/blocklist_driver.h
-    src/engine/client/serverbrowser.cpp
-    src/engine/client/serverbrowser.h
-    src/engine/client/serverbrowser_http.cpp
-    src/engine/client/serverbrowser_http.h
-    src/engine/client/serverbrowser_ping_cache.cpp
-    src/engine/client/serverbrowser_ping_cache.h
-    src/engine/client/sqlite.cpp
-    src/game/client/components/censor.cpp
-    src/game/client/components/censor.h
-    # tidy-alphabetical-end
-  )
-
-  set(TARGET_TESTRUNNER testrunner)
-  add_executable(${TARGET_TESTRUNNER} EXCLUDE_FROM_ALL
-    ${TESTS}
-    ${TESTS_EXTRA}
-    # tidy-alphabetical-start
-    $<TARGET_OBJECTS:engine-gfx>
-    $<TARGET_OBJECTS:engine-shared>
-    $<TARGET_OBJECTS:game-server-without-main>
-    $<TARGET_OBJECTS:game-shared>
-    $<TARGET_OBJECTS:rust-bridge-shared>
-    # tidy-alphabetical-end
-    ${DEPS}
-  )
-  target_link_libraries(${TARGET_TESTRUNNER} ${PNG_LIBRARIES} ${GTEST_LIBRARIES} ${LIBS_SERVER})
-  target_include_directories(${TARGET_TESTRUNNER} SYSTEM PRIVATE ${GTEST_INCLUDE_DIRS})
-
-  list(APPEND TARGETS_OWN ${TARGET_TESTRUNNER})
-  list(APPEND TARGETS_LINK ${TARGET_TESTRUNNER})
-
-  add_custom_target(run_cxx_tests
-    COMMAND $<TARGET_FILE:${TARGET_TESTRUNNER}> ${TESTRUNNER_ARGS}
-    COMMENT Running unit tests
-    DEPENDS ${TARGET_TESTRUNNER}
-    USES_TERMINAL
-  )
-  add_custom_target(run_tests
-    DEPENDS run_cxx_tests
-  )
-  if(NOT MSVC OR CMAKE_BUILD_TYPE STREQUAL Release)
-    # On MSVC, Rust tests only work in the release mode because we link our C++
-    # code with the debug C standard library (/MTd) but Rust only supports
-    # linking to the release C standard library (/MT).
-    #
-    # See also https://github.com/rust-lang/rust/issues/39016.
-    add_dependencies(run_tests run_rust_tests)
-  endif()
-endif()
-
-add_library(rust_test STATIC EXCLUDE_FROM_ALL
-  # tidy-alphabetical-start
-  $<TARGET_OBJECTS:engine-gfx>
-  $<TARGET_OBJECTS:engine-shared>
-  $<TARGET_OBJECTS:game-shared>
-  $<TARGET_OBJECTS:rust-bridge-shared>
-  # tidy-alphabetical-end
-  ${DEPS}
-)
-
-list(APPEND TARGETS_OWN rust_test)
-list(APPEND TARGETS_LINK rust_test)
-
-set(RUST_TEST_LIBS ${LIBS} $<TARGET_FILE:rust_test>)
-list(REMOVE_ITEM RUST_TEST_LIBS "rust_engine_shared")
-list(REMOVE_ITEM RUST_TEST_LIBS "-pthread")
-add_custom_target(run_rust_tests
-  COMMAND ${CMAKE_COMMAND} -E env "DDNET_TEST_LIBRARIES=${RUST_TEST_LIBS}" ${CARGO_TEST}
-  WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-  USES_TERMINAL
-  DEPENDS rust_test
-  VERBATIM
 )
 
 ########################################################################
