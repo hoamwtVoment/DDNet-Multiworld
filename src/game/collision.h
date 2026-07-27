@@ -152,10 +152,12 @@ private:
 	int m_Height;
 
 	CTile *m_pTiles;
+	CTile *m_pOwnedTiles;
 	CTeleTile *m_pTele;
 	CSpeedupTile *m_pSpeedup;
 	CTile *m_pFront;
 	CSwitchTile *m_pSwitch;
+	CSwitchTile *m_pOwnedSwitch;
 	CTuneTile *m_pTune;
 	CDoorTile *m_pDoor;
 

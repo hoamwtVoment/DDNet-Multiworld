@@ -93,6 +93,7 @@ CGameContext::CGameContext(bool Resetting) :
 	m_pStorage = nullptr;
 	m_pAntibot = nullptr;
 	m_pMultiWorld = nullptr;
+	m_pSharedMapContext = nullptr;
 	m_WorldId = 0;
 	m_PrimaryWorld = true;
 
@@ -165,8 +166,7 @@ CGameContext::~CGameContext()
 
 	if(!m_Resetting)
 	{
-		m_pMap->Unload();
-		m_pMap = nullptr;
+		m_pMap.reset();
 
 		for(auto &pSavedTee : m_apSavedTees)
 			delete pSavedTee;
@@ -190,7 +190,7 @@ void CGameContext::Clear()
 	CTuningParams Tuning = m_aTuningList[0];
 	CMutes Mutes = m_Mutes;
 	CMutes VoteMutes = m_VoteMutes;
-	std::unique_ptr<IMap> pMap;
+	std::shared_ptr<IMap> pMap;
 	std::swap(pMap, m_pMap);
 	IServer *pServer = m_pServer;
 	IConfigManager *pConfigManager = m_pConfigManager;
@@ -4638,11 +4638,20 @@ void CGameContext::OnInit(const void *pPersistentData)
 
 	if(!m_pScore)
 	{
-		m_pScore = new CScore(this, ((CServer *)Server())->DbPool());
+		const bool ShareInitialMapData = m_pSharedMapContext && m_pSharedMapContext->m_pController;
+		m_pScore = new CScore(this, ((CServer *)Server())->DbPool(), !ShareInitialMapData);
+		if(ShareInitialMapData)
+		{
+			m_pController->m_CurrentRecord = m_pSharedMapContext->m_pController->m_CurrentRecord;
+			m_pController->m_pLoadBestTimeResult = m_pSharedMapContext->m_pController->m_pLoadBestTimeResult;
+			m_pLoadMapInfoResult = m_pSharedMapContext->m_pLoadMapInfoResult;
+			str_copy(m_aMapInfoMessage, m_pSharedMapContext->m_aMapInfoMessage);
+		}
 	}
 
 	// load map info from database
-	Score()->LoadMapInfo();
+	if(!m_pSharedMapContext)
+		Score()->LoadMapInfo();
 
 	// create all entities from the game layer
 	CreateAllEntities(true);

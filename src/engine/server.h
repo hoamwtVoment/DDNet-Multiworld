@@ -314,6 +314,7 @@ public:
 	virtual void OnConsoleInit() = 0;
 	// Returns `true` if map change accepted.
 	[[nodiscard]] virtual bool OnMapChange(char *pNewMapName, int MapNameSize) = 0;
+	virtual void OnMapLoadResult(bool Success) = 0;
 	// `pPersistentData` may be null if this is the last time `IGameServer`
 	// is destroyed.
 	virtual void OnShutdown(void *pPersistentData) = 0;

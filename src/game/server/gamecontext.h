@@ -121,7 +121,7 @@ class CGameContext : public IGameServer
 	IEngine *m_pEngine;
 	IStorage *m_pStorage;
 	IAntibot *m_pAntibot;
-	std::unique_ptr<IMap> m_pMap;
+	std::shared_ptr<IMap> m_pMap;
 	CLayers m_Layers;
 	CCollision m_Collision;
 	protocol7::CNetObjHandler m_NetObjHandler7;
@@ -138,6 +138,7 @@ class CGameContext : public IGameServer
 
 	bool m_Resetting;
 	class CMultiWorldGameServer *m_pMultiWorld;
+	CGameContext *m_pSharedMapContext;
 	int m_WorldId;
 	bool m_PrimaryWorld;
 
@@ -361,6 +362,7 @@ public:
 	void RegisterDDRaceCommands();
 	void RegisterChatCommands();
 	[[nodiscard]] bool OnMapChange(char *pNewMapName, int MapNameSize) override;
+	void OnMapLoadResult(bool Success) override {}
 	void OnShutdown(void *pPersistentData) override;
 
 	void OnTick() override;

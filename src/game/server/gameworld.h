@@ -59,6 +59,7 @@ public:
 	void Init(CCollision *pCollision, CTuningParams *pTuningList);
 
 	CEntity *FindFirst(int Type);
+	int NumEntities() const;
 
 	/*
 		Function: FindEntities

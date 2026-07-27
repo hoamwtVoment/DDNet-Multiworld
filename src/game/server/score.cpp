@@ -78,12 +78,13 @@ void CScore::GeneratePassphrase(char *pBuf, int BufSize)
 	}
 }
 
-CScore::CScore(CGameContext *pGameServer, CDbConnectionPool *pPool) :
+CScore::CScore(CGameContext *pGameServer, CDbConnectionPool *pPool, bool LoadInitialData) :
 	m_pPool(pPool),
 	m_pGameServer(pGameServer),
 	m_pServer(pGameServer->Server())
 {
-	LoadBestTime();
+	if(LoadInitialData)
+		LoadBestTime();
 
 	uint64_t aSeed[2];
 	secure_random_fill(aSeed, sizeof(aSeed));

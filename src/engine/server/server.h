@@ -150,6 +150,7 @@ public:
 		bool m_WorldRejoinPending = false;
 		bool m_WorldRejoinPreserveGameState = false;
 		std::shared_ptr<const CWorldMapData> m_pMapTransfer;
+		int m_MapTransferWorldId = 0;
 		int m_Latency;
 		int m_SnapRate;
 
@@ -276,8 +277,8 @@ public:
 	class CWorldMapData
 	{
 	public:
-		int m_WorldId = 0;
 		std::string m_MapName;
+		std::string m_MapFullName;
 		SHA256_DIGEST m_aSha256[NUM_MAP_TYPES];
 		unsigned m_aCrc[NUM_MAP_TYPES] = {};
 		std::vector<unsigned char> m_avData[NUM_MAP_TYPES];

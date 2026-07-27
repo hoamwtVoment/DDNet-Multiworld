@@ -596,6 +596,7 @@ int CServer::Init()
 		Client.m_WorldRejoinPending = false;
 		Client.m_WorldRejoinPreserveGameState = false;
 		Client.m_pMapTransfer.reset();
+		Client.m_MapTransferWorldId = 0;
 		Client.m_aName[0] = 0;
 		Client.m_aClan[0] = 0;
 		Client.m_Country = CountryCode::DEFAULT;
@@ -1228,6 +1229,7 @@ int CServer::NewClientNoAuthCallback(int ClientId, void *pUser)
 	pThis->m_aClients[ClientId].m_WorldRejoinPending = false;
 	pThis->m_aClients[ClientId].m_WorldRejoinPreserveGameState = false;
 	pThis->m_aClients[ClientId].m_pMapTransfer.reset();
+	pThis->m_aClients[ClientId].m_MapTransferWorldId = 0;
 
 	pThis->m_aClients[ClientId].m_State = CClient::STATE_CONNECTING;
 	pThis->m_aClients[ClientId].m_aName[0] = 0;
@@ -1268,6 +1270,7 @@ int CServer::NewClientCallback(int ClientId, void *pUser, bool Sixup)
 	pThis->m_aClients[ClientId].m_WorldRejoinPending = false;
 	pThis->m_aClients[ClientId].m_WorldRejoinPreserveGameState = false;
 	pThis->m_aClients[ClientId].m_pMapTransfer.reset();
+	pThis->m_aClients[ClientId].m_MapTransferWorldId = 0;
 	pThis->m_aClients[ClientId].m_DnsblState = EDnsblState::NONE;
 	pThis->m_aClients[ClientId].m_aName[0] = 0;
 	pThis->m_aClients[ClientId].m_aClan[0] = 0;
@@ -1364,6 +1367,7 @@ int CServer::DelClientCallback(int ClientId, const char *pReason, void *pUser)
 	pThis->m_aClients[ClientId].m_WorldRejoinPending = false;
 	pThis->m_aClients[ClientId].m_WorldRejoinPreserveGameState = false;
 	pThis->m_aClients[ClientId].m_pMapTransfer.reset();
+	pThis->m_aClients[ClientId].m_MapTransferWorldId = 0;
 	pThis->m_aClients[ClientId].m_aName[0] = 0;
 	pThis->m_aClients[ClientId].m_aClan[0] = 0;
 	pThis->m_aClients[ClientId].m_Country = CountryCode::DEFAULT;
@@ -1411,15 +1415,23 @@ bool CServer::SendMap(int ClientId)
 	const int MapType = IsSixup(ClientId) ? MAP_TYPE_SIXUP : MAP_TYPE_SIX;
 	const int WorldId = m_aClients[ClientId].m_WorldId;
 	const std::shared_ptr<const CWorldMapData> pPreviousTransfer = m_aClients[ClientId].m_pMapTransfer;
+	const int PreviousTransferWorldId = m_aClients[ClientId].m_MapTransferWorldId;
 	m_aClients[ClientId].m_pMapTransfer.reset();
+	m_aClients[ClientId].m_MapTransferWorldId = 0;
 	const CWorldMapData *pWorldMap = nullptr;
 	if(WorldId != 0)
 	{
 		const auto It = m_WorldMapData.find(WorldId);
 		if(It != m_WorldMapData.end())
+		{
 			m_aClients[ClientId].m_pMapTransfer = It->second;
-		else if(pPreviousTransfer && pPreviousTransfer->m_WorldId == WorldId)
+			m_aClients[ClientId].m_MapTransferWorldId = WorldId;
+		}
+		else if(pPreviousTransfer && PreviousTransferWorldId == WorldId)
+		{
 			m_aClients[ClientId].m_pMapTransfer = pPreviousTransfer;
+			m_aClients[ClientId].m_MapTransferWorldId = WorldId;
+		}
 		if(!m_aClients[ClientId].m_pMapTransfer || m_aClients[ClientId].m_pMapTransfer->m_avData[MapType].empty())
 		{
 			m_NetServer.Drop(ClientId, "The selected world's map is unavailable");
@@ -1533,9 +1545,19 @@ bool CServer::RegisterWorldMap(int WorldId, IMap *pMap)
 	if(WorldId <= 0 || !pMap || !pMap->IsLoaded())
 		return WorldId == 0 && pMap && pMap->IsLoaded();
 
+	for(const auto &[OtherWorldId, pOtherWorldMap] : m_WorldMapData)
+	{
+		if(!str_comp(pOtherWorldMap->m_MapFullName.c_str(), pMap->FullName()) &&
+			pOtherWorldMap->m_aSha256[MAP_TYPE_SIX] == pMap->Sha256())
+		{
+			m_WorldMapData[WorldId] = pOtherWorldMap;
+			return true;
+		}
+	}
+
 	auto pWorldMap = std::make_shared<CWorldMapData>();
-	pWorldMap->m_WorldId = WorldId;
 	pWorldMap->m_MapName = pMap->BaseName();
+	pWorldMap->m_MapFullName = pMap->FullName();
 	pWorldMap->m_aSha256[MAP_TYPE_SIX] = pMap->Sha256();
 	pWorldMap->m_aCrc[MAP_TYPE_SIX] = pMap->Crc();
 
@@ -3206,8 +3228,10 @@ int CServer::LoadMap(const char *pMapName)
 	}
 	if(!GameServer()->Map()->Load(pMapName, Storage(), aBuf, IStorage::TYPE_ALL))
 	{
+		GameServer()->OnMapLoadResult(false);
 		return 0;
 	}
+	GameServer()->OnMapLoadResult(true);
 
 	// reinit snapshot ids
 	m_IdPool.TimeoutIds();

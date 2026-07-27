@@ -10,6 +10,7 @@
 
 #include <engine/console.h>
 #include <engine/engine.h>
+#include <engine/map.h>
 #include <engine/server/server.h>
 #include <engine/shared/config.h>
 #include <engine/storage.h>
@@ -40,10 +41,51 @@ void CopyGameConfig(CConfig &Destination, const CConfig &Source)
 }
 }
 
+void CMultiWorldGameServer::CPerformanceSamples::Add(int64_t Value)
+{
+	m_aValues[m_Next] = Value;
+	m_Next = (m_Next + 1) % MAX_SAMPLES;
+	m_Count = std::min(m_Count + 1, MAX_SAMPLES);
+}
+
+int64_t CMultiWorldGameServer::CPerformanceSamples::Latest() const
+{
+	return m_Count == 0 ? 0 : m_aValues[(m_Next + MAX_SAMPLES - 1) % MAX_SAMPLES];
+}
+
+double CMultiWorldGameServer::CPerformanceSamples::Average() const
+{
+	if(m_Count == 0)
+		return 0.0;
+	int64_t Total = 0;
+	for(size_t i = 0; i < m_Count; i++)
+		Total += m_aValues[i];
+	return (double)Total / m_Count;
+}
+
+int64_t CMultiWorldGameServer::CPerformanceSamples::Percentile(double Percent) const
+{
+	if(m_Count == 0)
+		return 0;
+	std::vector<int64_t> vValues(m_aValues.begin(), m_aValues.begin() + m_Count);
+	std::sort(vValues.begin(), vValues.end());
+	const size_t Index = std::min((size_t)(Percent * (m_Count - 1) + 0.5), m_Count - 1);
+	return vValues[Index];
+}
+
+int64_t CMultiWorldGameServer::CPerformanceSamples::Maximum() const
+{
+	if(m_Count == 0)
+		return 0;
+	return *std::max_element(m_aValues.begin(), m_aValues.begin() + m_Count);
+}
+
 CMultiWorldGameServer::CActiveWorldScope::CActiveWorldScope(CMultiWorldGameServer *pMultiWorld, int WorldId) :
 	m_pMultiWorld(pMultiWorld),
-	m_PreviousWorldId(pMultiWorld->m_ActiveWorldId)
+	m_PreviousWorldId(pMultiWorld->m_ActiveWorldId),
+	m_WorldId(WorldId)
 {
+	const int64_t Start = time_get_nanoseconds().count();
 	CWorld *pPreviousWorld = m_pMultiWorld->FindWorld(m_PreviousWorldId >= 0 ? m_PreviousWorldId : 0);
 	if(pPreviousWorld)
 		CopyGameConfig(pPreviousWorld->m_Config, g_Config);
@@ -52,10 +94,12 @@ CMultiWorldGameServer::CActiveWorldScope::CActiveWorldScope(CMultiWorldGameServe
 	if(pWorld)
 		CopyGameConfig(g_Config, pWorld->m_Config);
 	m_pMultiWorld->m_ActiveWorldId = WorldId;
+	m_pMultiWorld->RecordConfigSwitch(m_WorldId, time_get_nanoseconds().count() - Start);
 }
 
 CMultiWorldGameServer::CActiveWorldScope::~CActiveWorldScope()
 {
+	const int64_t Start = time_get_nanoseconds().count();
 	CWorld *pWorld = m_pMultiWorld->FindWorld(m_pMultiWorld->m_ActiveWorldId);
 	if(pWorld)
 		CopyGameConfig(pWorld->m_Config, g_Config);
@@ -64,6 +108,7 @@ CMultiWorldGameServer::CActiveWorldScope::~CActiveWorldScope()
 	if(pPreviousWorld)
 		CopyGameConfig(g_Config, pPreviousWorld->m_Config);
 	m_pMultiWorld->m_ActiveWorldId = m_PreviousWorldId;
+	m_pMultiWorld->RecordConfigSwitch(m_WorldId, time_get_nanoseconds().count() - Start);
 }
 
 CMultiWorldGameServer::CMultiWorldGameServer()
@@ -78,6 +123,7 @@ CMultiWorldGameServer::CMultiWorldGameServer()
 	m_aReconnectFeedback.fill(EReconnectFeedback::NONE);
 	m_aReconnectFeedbackWorld.fill(0);
 	m_aExpandedWorldVoteIds.fill(-1);
+	m_vActiveWorldIds.reserve(MAX_CLIENTS);
 }
 
 CMultiWorldGameServer::~CMultiWorldGameServer() = default;
@@ -150,9 +196,22 @@ bool CMultiWorldGameServer::InitializeWorld(CWorld &World)
 	}
 
 	World.m_pGame->SetMultiWorldContext(this, World.m_Id, false, m_pServer, m_pConfigManager, m_pConsole, m_pEngine, m_pStorage, m_pAntibot);
-	if(World.m_pGame->Map()->IsLoaded())
-		World.m_pGame->Map()->Unload();
-	if(!World.m_pGame->LoadWorldMap(World.m_MapName.c_str()))
+	bool SharedMap = false;
+	for(auto &[OtherWorldId, OtherWorld] : m_Worlds)
+	{
+		if(OtherWorldId == World.m_Id || !OtherWorld.m_Initialized || !OtherWorld.m_pGame->Map()->IsLoaded())
+			continue;
+		if(str_comp_nocase(OtherWorld.m_MapName.c_str(), World.m_MapName.c_str()) != 0 &&
+			str_comp_nocase(OtherWorld.m_pGame->Map()->FullName(), World.m_MapName.c_str()) != 0)
+			continue;
+		World.m_pGame->m_pSharedMapContext = OtherWorld.m_pGame.get();
+		World.m_pGame->m_pMap = OtherWorld.m_pGame->m_pMap;
+		SharedMap = true;
+		break;
+	}
+	if(!SharedMap && World.m_pGame->Map()->IsLoaded())
+		World.m_pGame->m_pMap = CreateMap();
+	if(!SharedMap && !World.m_pGame->LoadWorldMap(World.m_MapName.c_str()))
 	{
 		char aBuf[256];
 		str_format(aBuf, sizeof(aBuf), "failed to load map '%s' for world %d", World.m_MapName.c_str(), World.m_Id);
@@ -379,10 +438,72 @@ int CMultiWorldGameServer::WorldPlayerCount(int WorldId) const
 	return Count;
 }
 
+void CMultiWorldGameServer::RecordConfigSwitch(int WorldId, int64_t Nanoseconds)
+{
+	CWorld *pWorld = FindWorld(WorldId);
+	if(pWorld)
+		pWorld->m_ConfigSwitchTimes.Add(Nanoseconds);
+}
+
+void CMultiWorldGameServer::SendPerformanceStats(int ClientId, int WorldId)
+{
+	const CWorld *pWorld = FindWorld(WorldId);
+	if(!pWorld)
+	{
+		if(ClientId >= 0)
+			ContextForClient(ClientId)->SendChatTarget(ClientId, "World not found.");
+		else
+			Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "World not found.");
+		return;
+	}
+
+	auto SendLine = [&](const char *pText) {
+		if(ClientId >= 0)
+			ContextForClient(ClientId)->SendChatTarget(ClientId, pText);
+		else
+			Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", pText);
+	};
+	const auto Milliseconds = [](double Nanoseconds) { return Nanoseconds / 1000000.0; };
+
+	char aBuf[256];
+	str_format(aBuf, sizeof(aBuf), "World %d [%s] players=%d/%d entities=%d",
+		WorldId,
+		pWorld->m_Sleeping ? "sleeping" : "awake",
+		WorldPlayerCount(WorldId),
+		pWorld->m_MaxPlayers,
+		pWorld->m_pGame->m_World.NumEntities());
+	SendLine(aBuf);
+
+	const double CurrentTick = pWorld->m_Sleeping ? 0.0 : Milliseconds(pWorld->m_TickTimes.Latest());
+	str_format(aBuf, sizeof(aBuf), "Tick ms: current=%.3f avg=%.3f p95=%.3f p99=%.3f max=%.3f",
+		CurrentTick,
+		Milliseconds(pWorld->m_TickTimes.Average()),
+		Milliseconds(pWorld->m_TickTimes.Percentile(0.95)),
+		Milliseconds(pWorld->m_TickTimes.Percentile(0.99)),
+		Milliseconds(pWorld->m_TickTimes.Maximum()));
+	SendLine(aBuf);
+
+	str_format(aBuf, sizeof(aBuf), "Snap ms: current=%.3f avg=%.3f p95=%.3f p99=%.3f max=%.3f",
+		Milliseconds(pWorld->m_SnapTimes.Latest()),
+		Milliseconds(pWorld->m_SnapTimes.Average()),
+		Milliseconds(pWorld->m_SnapTimes.Percentile(0.95)),
+		Milliseconds(pWorld->m_SnapTimes.Percentile(0.99)),
+		Milliseconds(pWorld->m_SnapTimes.Maximum()));
+	SendLine(aBuf);
+
+	str_format(aBuf, sizeof(aBuf), "Config switch ms: current=%.3f avg=%.3f p95=%.3f p99=%.3f max=%.3f",
+		Milliseconds(pWorld->m_ConfigSwitchTimes.Latest()),
+		Milliseconds(pWorld->m_ConfigSwitchTimes.Average()),
+		Milliseconds(pWorld->m_ConfigSwitchTimes.Percentile(0.95)),
+		Milliseconds(pWorld->m_ConfigSwitchTimes.Percentile(0.99)),
+		Milliseconds(pWorld->m_ConfigSwitchTimes.Maximum()));
+	SendLine(aBuf);
+}
+
 void CMultiWorldGameServer::PrintWorld(const CWorld &World) const
 {
 	char aBuf[512];
-	str_format(aBuf, sizeof(aBuf), "id=%d map='%s' players=%d/%d initialized=%d", World.m_Id, World.m_MapName.c_str(), WorldPlayerCount(World.m_Id), World.m_MaxPlayers, World.m_Initialized);
+	str_format(aBuf, sizeof(aBuf), "id=%d map='%s' players=%d/%d initialized=%d sleeping=%d", World.m_Id, World.m_MapName.c_str(), WorldPlayerCount(World.m_Id), World.m_MaxPlayers, World.m_Initialized, World.m_Sleeping);
 	Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", aBuf);
 }
 
@@ -789,7 +910,7 @@ bool CMultiWorldGameServer::FormatWorldVoteDescription(int ClientId, int Index, 
 	{
 		if(Index-- == 0)
 		{
-			str_format(pBuffer, BufferSize, "[WORLD %d] %s %d/%d", WorldId, World.m_MapName.c_str(), WorldPlayerCount(WorldId), World.m_MaxPlayers);
+			str_format(pBuffer, BufferSize, "[WORLD %d] %s %d/%d [%s]", WorldId, World.m_MapName.c_str(), WorldPlayerCount(WorldId), World.m_MaxPlayers, World.m_Sleeping ? "SLEEPING" : "AWAKE");
 
 			int Shown = 0;
 			for(int PlayerId = 0; PlayerId < MAX_CLIENTS && Shown < 3; PlayerId++)
@@ -936,7 +1057,7 @@ void CMultiWorldGameServer::SendRemotePlayerInfos(int SnappingClient)
 	const int SnappingWorld = ClientWorldId(SnappingClient);
 	for(const auto &[WorldId, World] : m_Worlds)
 	{
-		if(WorldId == SnappingWorld || !World.m_Initialized)
+		if(WorldId == SnappingWorld || !World.m_Initialized || World.m_Sleeping)
 			continue;
 		for(CPlayer *pPlayer : World.m_pGame->m_apPlayers)
 		{
@@ -1071,8 +1192,10 @@ void CMultiWorldGameServer::OnConsoleInit()
 	Console()->Register("world_spectateplayer", "i[client id] ?i[delay minutes]", CFGFLAG_SERVER, ConWorldSpectatePlayer, this, "Move a player in any world to spectators");
 	Console()->Register("world_invite", "v[id] ?i[world id]", CFGFLAG_SERVER, ConWorldInvite, this, "Invite a player to a world");
 	Console()->Register("worldinvite", "s[action]", CFGFLAG_CHAT, ConWorldInviteResponse, this, "Accept or decline a pending world invitation");
+	Console()->Register("worldstats", "?i[world id]", CFGFLAG_CHAT | CFGFLAG_SERVER, ConWorldStats, this, "Show multi-world performance statistics");
 	Console()->Register("global", "r[text]", CFGFLAG_CHAT | CFGFLAG_NONTEEHISTORIC, ConGlobal, this, "Send a public chat message to every world");
 	Console()->Chain("sv_world_debug", ConchainWorldDebug, this);
+	Console()->Chain("sv_world_show_spectators", ConchainWorldShowSpectators, this);
 }
 
 void CMultiWorldGameServer::OnInit(const void *pPersistentData)
@@ -1128,7 +1251,24 @@ void CMultiWorldGameServer::OnInit(const void *pPersistentData)
 
 bool CMultiWorldGameServer::OnMapChange(char *pNewMapName, int MapNameSize)
 {
-	return Context(0)->OnMapChange(pNewMapName, MapNameSize);
+	CGameContext *pMain = Context(0);
+	if(!pMain->OnMapChange(pNewMapName, MapNameSize))
+		return false;
+	if(pMain->m_pMap.use_count() > 1)
+	{
+		m_pPreviousMainMap = pMain->m_pMap;
+		pMain->m_pMap = CreateMap();
+	}
+	return true;
+}
+
+void CMultiWorldGameServer::OnMapLoadResult(bool Success)
+{
+	if(!m_pPreviousMainMap)
+		return;
+	if(!Success)
+		Context(0)->m_pMap = m_pPreviousMainMap;
+	m_pPreviousMainMap.reset();
 }
 
 void CMultiWorldGameServer::OnShutdown(void *pPersistentData)
@@ -1155,12 +1295,47 @@ void CMultiWorldGameServer::OnTick()
 {
 	ExpireWorldInvites();
 	ExpireReconnectStates();
+
+	m_vActiveWorldIds.clear();
+	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
+	{
+		if(!Server()->ClientSlotEmpty(ClientId))
+			m_vActiveWorldIds.push_back(m_aClientWorldIds[ClientId]);
+	}
+	if(g_Config.m_SvWorldReconnectTimeout > 0)
+	{
+		const int64_t Now = time_get();
+		const int64_t Timeout = (int64_t)g_Config.m_SvWorldReconnectTimeout * time_freq();
+		for(const auto &[Key, State] : m_ReconnectStates)
+		{
+			if(Now - State.m_DisconnectTime <= Timeout)
+				m_vActiveWorldIds.push_back(State.m_WorldId);
+		}
+	}
+	std::sort(m_vActiveWorldIds.begin(), m_vActiveWorldIds.end());
+	m_vActiveWorldIds.erase(std::unique(m_vActiveWorldIds.begin(), m_vActiveWorldIds.end()), m_vActiveWorldIds.end());
+
+	bool SleepStateChanged = false;
 	for(auto &[WorldId, World] : m_Worlds)
 	{
 		if(!World.m_Initialized)
 			continue;
-		CActiveWorldScope Scope(this, WorldId);
-		World.m_pGame->OnTick();
+		const bool Sleeping = !std::binary_search(m_vActiveWorldIds.begin(), m_vActiveWorldIds.end(), WorldId) &&
+			!World.m_pGame->m_VoteCloseTime;
+		if(World.m_Sleeping != Sleeping)
+		{
+			World.m_Sleeping = Sleeping;
+			SleepStateChanged = true;
+		}
+		if(World.m_Sleeping)
+			continue;
+
+		const int64_t Start = time_get_nanoseconds().count();
+		{
+			CActiveWorldScope Scope(this, WorldId);
+			World.m_pGame->OnTick();
+		}
+		World.m_TickTimes.Add(time_get_nanoseconds().count() - Start);
 	}
 
 	const auto PendingWorldRemovals = std::move(m_PendingWorldRemovals);
@@ -1175,28 +1350,36 @@ void CMultiWorldGameServer::OnTick()
 			SetWorldMap(WorldId, MapName.c_str());
 	}
 
-	UpdateSixupRemoteRosters();
+	if(SleepStateChanged)
+		RefreshWorldVoteMenus();
 }
 
 void CMultiWorldGameServer::OnSnap(int ClientId, bool GlobalSnap, bool RecordingDemo)
 {
+	const int WorldId = ClientId < 0 ? 0 : ClientWorldId(ClientId);
+	CWorld *pWorld = FindWorld(WorldId);
+	if(!pWorld || pWorld->m_Sleeping)
+		return;
+	const int64_t Start = time_get_nanoseconds().count();
 	if(ClientId < 0)
 	{
-		CActiveWorldScope Scope(this, 0);
-		Context(0)->OnSnap(ClientId, GlobalSnap, RecordingDemo);
-		return;
+		CActiveWorldScope Scope(this, WorldId);
+		pWorld->m_pGame->OnSnap(ClientId, GlobalSnap, RecordingDemo);
 	}
-	CGameContext *pContext = ContextForClient(ClientId);
-	CActiveWorldScope Scope(this, pContext->WorldId());
-	pContext->OnSnap(ClientId, GlobalSnap, RecordingDemo);
-	SendRemotePlayerInfos(ClientId);
+	else
+	{
+		CActiveWorldScope Scope(this, WorldId);
+		pWorld->m_pGame->OnSnap(ClientId, GlobalSnap, RecordingDemo);
+		SendRemotePlayerInfos(ClientId);
+	}
+	pWorld->m_SnapTimes.Add(time_get_nanoseconds().count() - Start);
 }
 
 void CMultiWorldGameServer::OnPostGlobalSnap()
 {
 	for(auto &[WorldId, World] : m_Worlds)
 	{
-		if(!World.m_Initialized)
+		if(!World.m_Initialized || World.m_Sleeping)
 			continue;
 		CActiveWorldScope Scope(this, WorldId);
 		World.m_pGame->OnPostGlobalSnap();
@@ -1336,7 +1519,7 @@ void CMultiWorldGameServer::OnPreTickTeehistorian()
 {
 	for(auto &[WorldId, World] : m_Worlds)
 	{
-		if(!World.m_Initialized)
+		if(!World.m_Initialized || World.m_Sleeping)
 			continue;
 		CActiveWorldScope Scope(this, WorldId);
 		World.m_pGame->OnPreTickTeehistorian();
@@ -1382,7 +1565,7 @@ void CMultiWorldGameServer::FillAntibot(CAntibotRoundData *pData)
 	Context(0)->FillAntibot(pData);
 	for(auto &[WorldId, World] : m_Worlds)
 	{
-		if(WorldId == 0 || !World.m_Initialized)
+		if(WorldId == 0 || !World.m_Initialized || World.m_Sleeping)
 			continue;
 		for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
 		{
@@ -1668,6 +1851,16 @@ void CMultiWorldGameServer::ConWorldInviteResponse(IConsole::IResult *pResult, v
 	}
 }
 
+void CMultiWorldGameServer::ConWorldStats(IConsole::IResult *pResult, void *pUserData)
+{
+	auto *pSelf = static_cast<CMultiWorldGameServer *>(pUserData);
+	const int ClientId = pResult->m_ClientId;
+	const int WorldId = pResult->NumArguments() > 0 ?
+		pResult->GetInteger(0) :
+		(in_range(ClientId, 0, MAX_CLIENTS - 1) ? pSelf->ClientWorldId(ClientId) : 0);
+	pSelf->SendPerformanceStats(ClientId, WorldId);
+}
+
 void CMultiWorldGameServer::ConGlobal(IConsole::IResult *pResult, void *pUserData)
 {
 	auto *pSelf = static_cast<CMultiWorldGameServer *>(pUserData);
@@ -1701,4 +1894,11 @@ void CMultiWorldGameServer::ConchainWorldDebug(IConsole::IResult *pResult, void 
 			pSelf->m_aExpandedWorldVoteIds.fill(-1);
 		pSelf->RefreshWorldVoteMenus();
 	}
+}
+
+void CMultiWorldGameServer::ConchainWorldShowSpectators(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData)
+{
+	pfnCallback(pResult, pCallbackUserData);
+	if(pResult->NumArguments())
+		static_cast<CMultiWorldGameServer *>(pUserData)->UpdateSixupRemoteRosters();
 }

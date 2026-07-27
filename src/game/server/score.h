@@ -39,7 +39,7 @@ class CScore
 	bool RateLimitPlayer(int ClientId);
 
 public:
-	CScore(CGameContext *pGameServer, CDbConnectionPool *pPool);
+	CScore(CGameContext *pGameServer, CDbConnectionPool *pPool, bool LoadInitialData = true);
 
 	CPlayerData *PlayerData(int Id) { return &m_aPlayerData[Id]; }
 

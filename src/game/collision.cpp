@@ -40,6 +40,8 @@ vec2 ClampVel(int MoveRestriction, vec2 Vel)
 CCollision::CCollision()
 {
 	m_pDoor = nullptr;
+	m_pOwnedTiles = nullptr;
+	m_pOwnedSwitch = nullptr;
 	Unload();
 }
 
@@ -55,7 +57,11 @@ void CCollision::Init(class CLayers *pLayers)
 	m_pLayers = pLayers;
 	m_Width = m_pLayers->GameLayer()->m_Width;
 	m_Height = m_pLayers->GameLayer()->m_Height;
-	m_pTiles = static_cast<CTile *>(m_pLayers->Map()->GetData(m_pLayers->GameLayer()->m_Data));
+	const size_t TileCount = (size_t)m_Width * m_Height;
+	const CTile *pMapTiles = static_cast<CTile *>(m_pLayers->Map()->GetData(m_pLayers->GameLayer()->m_Data));
+	m_pOwnedTiles = new CTile[TileCount];
+	mem_copy(m_pOwnedTiles, pMapTiles, TileCount * sizeof(CTile));
+	m_pTiles = m_pOwnedTiles;
 
 	if(m_pLayers->TeleLayer())
 	{
@@ -75,7 +81,12 @@ void CCollision::Init(class CLayers *pLayers)
 	{
 		unsigned int Size = m_pLayers->Map()->GetDataSize(m_pLayers->SwitchLayer()->m_Switch);
 		if(Size >= (size_t)m_Width * m_Height * sizeof(CSwitchTile))
-			m_pSwitch = static_cast<CSwitchTile *>(m_pLayers->Map()->GetData(m_pLayers->SwitchLayer()->m_Switch));
+		{
+			const CSwitchTile *pMapSwitch = static_cast<CSwitchTile *>(m_pLayers->Map()->GetData(m_pLayers->SwitchLayer()->m_Switch));
+			m_pOwnedSwitch = new CSwitchTile[TileCount];
+			mem_copy(m_pOwnedSwitch, pMapSwitch, TileCount * sizeof(CSwitchTile));
+			m_pSwitch = m_pOwnedSwitch;
+		}
 
 		m_pDoor = new CDoorTile[m_Width * m_Height];
 		mem_zero(m_pDoor, (size_t)m_Width * m_Height * sizeof(CDoorTile));
@@ -155,6 +166,10 @@ void CCollision::Init(class CLayers *pLayers)
 
 void CCollision::Unload()
 {
+	delete[] m_pOwnedTiles;
+	m_pOwnedTiles = nullptr;
+	delete[] m_pOwnedSwitch;
+	m_pOwnedSwitch = nullptr;
 	m_pTiles = nullptr;
 	m_Width = 0;
 	m_Height = 0;

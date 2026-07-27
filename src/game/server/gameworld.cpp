@@ -56,6 +56,17 @@ CEntity *CGameWorld::FindFirst(int Type)
 	return Type < 0 || Type >= NUM_ENTTYPES ? nullptr : m_apFirstEntityTypes[Type];
 }
 
+int CGameWorld::NumEntities() const
+{
+	int Count = 0;
+	for(const CEntity *pFirst : m_apFirstEntityTypes)
+	{
+		for(const CEntity *pEntity = pFirst; pEntity; pEntity = pEntity->m_pNextTypeEntity)
+			Count++;
+	}
+	return Count;
+}
+
 int CGameWorld::FindEntities(vec2 Pos, float Radius, CEntity **ppEnts, int Max, int Type)
 {
 	if(Type < 0 || Type >= NUM_ENTTYPES)

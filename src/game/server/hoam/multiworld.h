@@ -16,6 +16,20 @@ class CMultiWorldGameServer final : public IGameServer
 {
 	friend class CGameContext;
 
+	struct CPerformanceSamples
+	{
+		static constexpr size_t MAX_SAMPLES = 512;
+		std::array<int64_t, MAX_SAMPLES> m_aValues{};
+		size_t m_Count = 0;
+		size_t m_Next = 0;
+
+		void Add(int64_t Value);
+		int64_t Latest() const;
+		double Average() const;
+		int64_t Percentile(double Percent) const;
+		int64_t Maximum() const;
+	};
+
 	struct CWorld
 	{
 		int m_Id = 0;
@@ -24,6 +38,10 @@ class CMultiWorldGameServer final : public IGameServer
 		std::unique_ptr<CGameContext> m_pGame;
 		CConfig m_Config;
 		bool m_Initialized = false;
+		bool m_Sleeping = false;
+		CPerformanceSamples m_TickTimes;
+		CPerformanceSamples m_SnapTimes;
+		CPerformanceSamples m_ConfigSwitchTimes;
 	};
 
 	struct CReconnectState
@@ -59,6 +77,8 @@ class CMultiWorldGameServer final : public IGameServer
 	std::map<std::string, CReconnectState> m_ReconnectStates;
 	std::map<int, std::string> m_PendingMapChanges;
 	std::map<int, bool> m_PendingWorldRemovals;
+	std::shared_ptr<IMap> m_pPreviousMainMap;
+	std::vector<int> m_vActiveWorldIds;
 	std::array<int, MAX_CLIENTS> m_aClientWorldIds{};
 	std::array<EReconnectFeedback, MAX_CLIENTS> m_aReconnectFeedback{};
 	std::array<int, MAX_CLIENTS> m_aReconnectFeedbackWorld{};
@@ -72,6 +92,7 @@ class CMultiWorldGameServer final : public IGameServer
 	{
 		CMultiWorldGameServer *m_pMultiWorld;
 		int m_PreviousWorldId;
+		int m_WorldId;
 
 	public:
 		CActiveWorldScope(CMultiWorldGameServer *pMultiWorld, int WorldId);
@@ -96,6 +117,8 @@ class CMultiWorldGameServer final : public IGameServer
 	void RecordReconnectState(int ClientId);
 	void ExpireReconnectStates();
 	void SendReconnectFeedback(int ClientId);
+	void RecordConfigSwitch(int WorldId, int64_t Nanoseconds);
+	void SendPerformanceStats(int ClientId, int WorldId);
 	void RefreshWorldVoteMenus();
 	void SendRemotePlayerInfos(int SnappingClient);
 	void SendSixupRemoteClientInfo(int ViewerId, int TargetId);
@@ -118,8 +141,10 @@ class CMultiWorldGameServer final : public IGameServer
 	static void ConWorldSpectatePlayer(IConsole::IResult *pResult, void *pUserData);
 	static void ConWorldInvite(IConsole::IResult *pResult, void *pUserData);
 	static void ConWorldInviteResponse(IConsole::IResult *pResult, void *pUserData);
+	static void ConWorldStats(IConsole::IResult *pResult, void *pUserData);
 	static void ConGlobal(IConsole::IResult *pResult, void *pUserData);
 	static void ConchainWorldDebug(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
+	static void ConchainWorldShowSpectators(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 
 public:
 	CMultiWorldGameServer();
@@ -151,6 +176,7 @@ public:
 	void OnInit(const void *pPersistentData) override;
 	void OnConsoleInit() override;
 	[[nodiscard]] bool OnMapChange(char *pNewMapName, int MapNameSize) override;
+	void OnMapLoadResult(bool Success) override;
 	void OnShutdown(void *pPersistentData) override;
 	void OnTick() override;
 	void OnSnap(int ClientId, bool GlobalSnap, bool RecordingDemo) override;
