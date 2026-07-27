@@ -363,6 +363,45 @@ bool CGameContext::EmulateBug(int Bug) const
 	return m_MapBugs.Contains(Bug);
 }
 
+void CGameContext::FillAntibotCharacter(int ClientId, CAntibotCharacterData *pChar)
+{
+	mem_zero(pChar, sizeof(*pChar));
+	for(auto &LatestInput : pChar->m_aLatestInputs)
+	{
+		LatestInput.m_Direction = 0;
+		LatestInput.m_TargetX = -1;
+		LatestInput.m_TargetY = -1;
+		LatestInput.m_Jump = -1;
+		LatestInput.m_Fire = -1;
+		LatestInput.m_Hook = -1;
+		LatestInput.m_PlayerFlags = -1;
+		LatestInput.m_WantedWeapon = -1;
+		LatestInput.m_NextWeapon = -1;
+		LatestInput.m_PrevWeapon = -1;
+	}
+	pChar->m_Alive = false;
+	pChar->m_Pause = false;
+	pChar->m_Team = -1;
+
+	pChar->m_Pos = vec2(-1, -1);
+	pChar->m_Vel = vec2(0, 0);
+	pChar->m_Angle = -1;
+	pChar->m_HookedPlayer = -1;
+	pChar->m_SpawnTick = -1;
+	pChar->m_WeaponChangeTick = -1;
+
+	if(m_apPlayers[ClientId])
+	{
+		str_copy(pChar->m_aName, Server()->ClientName(ClientId));
+		CCharacter *pGameChar = m_apPlayers[ClientId]->GetCharacter();
+		pChar->m_Alive = (bool)pGameChar;
+		pChar->m_Pause = m_apPlayers[ClientId]->IsPaused();
+		pChar->m_Team = m_apPlayers[ClientId]->GetTeam();
+		if(pGameChar)
+			pGameChar->FillAntibot(pChar);
+	}
+}
+
 void CGameContext::FillAntibot(CAntibotRoundData *pData)
 {
 	if(!pData->m_Map.m_pTiles)
@@ -370,47 +409,8 @@ void CGameContext::FillAntibot(CAntibotRoundData *pData)
 		Collision()->FillAntibot(&pData->m_Map);
 	}
 	pData->m_Tick = Server()->Tick();
-	mem_zero(pData->m_aCharacters, sizeof(pData->m_aCharacters));
 	for(int i = 0; i < MAX_CLIENTS; i++)
-	{
-		CAntibotCharacterData *pChar = &pData->m_aCharacters[i];
-		for(auto &LatestInput : pChar->m_aLatestInputs)
-		{
-			LatestInput.m_Direction = 0;
-			LatestInput.m_TargetX = -1;
-			LatestInput.m_TargetY = -1;
-			LatestInput.m_Jump = -1;
-			LatestInput.m_Fire = -1;
-			LatestInput.m_Hook = -1;
-			LatestInput.m_PlayerFlags = -1;
-			LatestInput.m_WantedWeapon = -1;
-			LatestInput.m_NextWeapon = -1;
-			LatestInput.m_PrevWeapon = -1;
-		}
-		pChar->m_Alive = false;
-		pChar->m_Pause = false;
-		pChar->m_Team = -1;
-
-		pChar->m_Pos = vec2(-1, -1);
-		pChar->m_Vel = vec2(0, 0);
-		pChar->m_Angle = -1;
-		pChar->m_HookedPlayer = -1;
-		pChar->m_SpawnTick = -1;
-		pChar->m_WeaponChangeTick = -1;
-
-		if(m_apPlayers[i])
-		{
-			str_copy(pChar->m_aName, Server()->ClientName(i));
-			CCharacter *pGameChar = m_apPlayers[i]->GetCharacter();
-			pChar->m_Alive = (bool)pGameChar;
-			pChar->m_Pause = m_apPlayers[i]->IsPaused();
-			pChar->m_Team = m_apPlayers[i]->GetTeam();
-			if(pGameChar)
-			{
-				pGameChar->FillAntibot(pChar);
-			}
-		}
-	}
+		FillAntibotCharacter(i, &pData->m_aCharacters[i]);
 }
 
 void CGameContext::CreateDamageInd(vec2 Pos, float Angle, int Amount, CClientMask Mask)
@@ -911,6 +911,46 @@ void CGameContext::SendSettings(int ClientId) const
 	Msg.m_TeamBalance = 0;
 	Msg.m_PlayerSlots = Server()->MaxClients() - g_Config.m_SvSpectatorSlots;
 	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientId);
+}
+
+void CGameContext::SendChatCommands(int ClientId)
+{
+	{
+		CNetMsg_Sv_CommandInfoGroupStart Msg;
+		Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientId);
+	}
+	for(const IConsole::ICommandInfo *pCmd = Console()->FirstCommandInfo(ClientId, CFGFLAG_CHAT);
+		pCmd; pCmd = Console()->NextCommandInfo(pCmd, ClientId, CFGFLAG_CHAT))
+	{
+		const char *pName = pCmd->Name();
+
+		if(Server()->IsSixup(ClientId))
+		{
+			if(!str_comp_nocase(pName, "w") || !str_comp_nocase(pName, "whisper"))
+				continue;
+
+			if(!str_comp_nocase(pName, "r"))
+				pName = "rescue";
+
+			protocol7::CNetMsg_Sv_CommandInfo Msg;
+			Msg.m_pName = pName;
+			Msg.m_pArgsFormat = pCmd->Params();
+			Msg.m_pHelpText = pCmd->Help();
+			Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientId);
+		}
+		else
+		{
+			CNetMsg_Sv_CommandInfo Msg;
+			Msg.m_pName = pName;
+			Msg.m_pArgsFormat = pCmd->Params();
+			Msg.m_pHelpText = pCmd->Help();
+			Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientId);
+		}
+	}
+	{
+		CNetMsg_Sv_CommandInfoGroupEnd Msg;
+		Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientId);
+	}
 }
 
 void CGameContext::SendServerAlert(const char *pMessage)
@@ -1800,42 +1840,7 @@ void CGameContext::OnClientEnter(int ClientId)
 	}
 	m_pController->OnPlayerConnect(m_apPlayers[ClientId]);
 
-	{
-		CNetMsg_Sv_CommandInfoGroupStart Msg;
-		Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientId);
-	}
-	for(const IConsole::ICommandInfo *pCmd = Console()->FirstCommandInfo(ClientId, CFGFLAG_CHAT);
-		pCmd; pCmd = Console()->NextCommandInfo(pCmd, ClientId, CFGFLAG_CHAT))
-	{
-		const char *pName = pCmd->Name();
-
-		if(Server()->IsSixup(ClientId))
-		{
-			if(!str_comp_nocase(pName, "w") || !str_comp_nocase(pName, "whisper"))
-				continue;
-
-			if(!str_comp_nocase(pName, "r"))
-				pName = "rescue";
-
-			protocol7::CNetMsg_Sv_CommandInfo Msg;
-			Msg.m_pName = pName;
-			Msg.m_pArgsFormat = pCmd->Params();
-			Msg.m_pHelpText = pCmd->Help();
-			Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientId);
-		}
-		else
-		{
-			CNetMsg_Sv_CommandInfo Msg;
-			Msg.m_pName = pName;
-			Msg.m_pArgsFormat = pCmd->Params();
-			Msg.m_pHelpText = pCmd->Help();
-			Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientId);
-		}
-	}
-	{
-		CNetMsg_Sv_CommandInfoGroupEnd Msg;
-		Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientId);
-	}
+	SendChatCommands(ClientId);
 
 	{
 		int Empty = -1;
@@ -1963,6 +1968,35 @@ void CGameContext::OnClientEnter(int ClientId)
 	}
 
 	LogEvent("Connect", ClientId);
+}
+
+void CGameContext::OnClientMapReloaded(int ClientId)
+{
+	CPlayer *pPlayer = m_apPlayers[ClientId];
+	if(!pPlayer)
+		return;
+
+	SendMotd(ClientId);
+	SendSettings(ClientId);
+	SendChatCommands(ClientId);
+
+	CNetMsg_Sv_VoteClearOptions ClearOptionsMsg;
+	Server()->SendPackMsg(&ClearOptionsMsg, MSGFLAG_VITAL, ClientId);
+	pPlayer->m_SendVoteIndex = 0;
+
+	CCharacter *pCharacter = pPlayer->GetCharacter();
+	SendTuningParams(ClientId, pCharacter ? pCharacter->m_TuneZone : 0);
+	if(m_VoteCloseTime)
+		SendVoteSet(ClientId);
+
+	if(m_aMapInfoMessage[0] != '\0')
+	{
+		CNetMsg_Sv_MapInfo MapInfoMsg;
+		MapInfoMsg.m_pDescription = m_aMapInfoMessage;
+		Server()->SendPackMsg(&MapInfoMsg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientId);
+	}
+
+	Server()->ExpireServerInfo();
 }
 
 bool CGameContext::OnClientDataPersist(int ClientId, void *pData)

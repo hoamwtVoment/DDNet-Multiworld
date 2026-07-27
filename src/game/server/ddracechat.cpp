@@ -1,5 +1,6 @@
 /* (c) Shereef Marzouk. See "licence DDRace.txt" and the readme.txt in the root of the distribution for more information. */
 #include "gamecontext.h"
+#include "hoam/multiworld.h"
 #include "player.h"
 #include "score.h"
 
@@ -573,19 +574,27 @@ void CGameContext::ConTimeout(IConsole::IResult *pResult, void *pUserData)
 
 	if(!pSelf->Server()->IsSixup(pResult->m_ClientId))
 	{
-		for(int i = 0; i < pSelf->Server()->MaxClients(); i++)
+		if(pSelf->MultiWorld())
 		{
-			if(i == pResult->m_ClientId)
-				continue;
-			if(!pSelf->m_apPlayers[i])
-				continue;
-			if(str_comp(pSelf->m_apPlayers[i]->m_aTimeoutCode, pTimeout))
-				continue;
-			if(pSelf->Server()->SetTimedOut(i, pResult->m_ClientId))
-			{
-				if(pSelf->m_apPlayers[i]->GetCharacter())
-					pSelf->SendTuningParams(i, pSelf->m_apPlayers[i]->GetCharacter()->m_TuneZone);
+			if(pSelf->MultiWorld()->TryResumeTimedOutPlayer(pResult->m_ClientId, pTimeout))
 				return;
+		}
+		else
+		{
+			for(int i = 0; i < pSelf->Server()->MaxClients(); i++)
+			{
+				if(i == pResult->m_ClientId)
+					continue;
+				if(!pSelf->m_apPlayers[i])
+					continue;
+				if(str_comp(pSelf->m_apPlayers[i]->m_aTimeoutCode, pTimeout))
+					continue;
+				if(pSelf->Server()->SetTimedOut(i, pResult->m_ClientId))
+				{
+					if(pSelf->m_apPlayers[i]->GetCharacter())
+						pSelf->SendTuningParams(i, pSelf->m_apPlayers[i]->GetCharacter()->m_TuneZone);
+					return;
+				}
 			}
 		}
 	}

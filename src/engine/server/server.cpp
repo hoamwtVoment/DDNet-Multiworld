@@ -594,6 +594,7 @@ int CServer::Init()
 		Client.m_State = CClient::STATE_EMPTY;
 		Client.m_WorldId = 0;
 		Client.m_WorldRejoinPending = false;
+		Client.m_WorldRejoinPreserveGameState = false;
 		Client.m_pMapTransfer.reset();
 		Client.m_aName[0] = 0;
 		Client.m_aClan[0] = 0;
@@ -1204,6 +1205,7 @@ int CServer::ClientRejoinCallback(int ClientId, void *pUser)
 	pThis->m_aClients[ClientId].m_DDNetVersion = VERSION_NONE;
 	pThis->m_aClients[ClientId].m_GotDDNetVersionPacket = false;
 	pThis->m_aClients[ClientId].m_DDNetVersionSettled = false;
+	pThis->m_aClients[ClientId].m_WorldRejoinPreserveGameState = false;
 
 	pThis->m_aClients[ClientId].Reset();
 
@@ -1224,6 +1226,7 @@ int CServer::NewClientNoAuthCallback(int ClientId, void *pUser)
 	pThis->m_aClients[ClientId].m_DnsblState = EDnsblState::NONE;
 	pThis->m_aClients[ClientId].m_WorldId = 0;
 	pThis->m_aClients[ClientId].m_WorldRejoinPending = false;
+	pThis->m_aClients[ClientId].m_WorldRejoinPreserveGameState = false;
 	pThis->m_aClients[ClientId].m_pMapTransfer.reset();
 
 	pThis->m_aClients[ClientId].m_State = CClient::STATE_CONNECTING;
@@ -1263,6 +1266,7 @@ int CServer::NewClientCallback(int ClientId, void *pUser, bool Sixup)
 	pThis->m_aClients[ClientId].m_State = CClient::STATE_PREAUTH;
 	pThis->m_aClients[ClientId].m_WorldId = 0;
 	pThis->m_aClients[ClientId].m_WorldRejoinPending = false;
+	pThis->m_aClients[ClientId].m_WorldRejoinPreserveGameState = false;
 	pThis->m_aClients[ClientId].m_pMapTransfer.reset();
 	pThis->m_aClients[ClientId].m_DnsblState = EDnsblState::NONE;
 	pThis->m_aClients[ClientId].m_aName[0] = 0;
@@ -1358,6 +1362,7 @@ int CServer::DelClientCallback(int ClientId, const char *pReason, void *pUser)
 	pThis->m_aClients[ClientId].m_State = CClient::STATE_EMPTY;
 	pThis->m_aClients[ClientId].m_WorldId = 0;
 	pThis->m_aClients[ClientId].m_WorldRejoinPending = false;
+	pThis->m_aClients[ClientId].m_WorldRejoinPreserveGameState = false;
 	pThis->m_aClients[ClientId].m_pMapTransfer.reset();
 	pThis->m_aClients[ClientId].m_aName[0] = 0;
 	pThis->m_aClients[ClientId].m_aClan[0] = 0;
@@ -1615,12 +1620,13 @@ int CServer::ClientWorldId(int ClientId) const
 	return m_aClients[ClientId].m_WorldId;
 }
 
-void CServer::RejoinClientWorld(int ClientId)
+void CServer::RejoinClientWorld(int ClientId, bool PreserveGameState)
 {
 	if(ClientId < 0 || ClientId >= MAX_CLIENTS || m_aClients[ClientId].m_State < CClient::STATE_CONNECTING)
 		return;
 
 	m_aClients[ClientId].m_WorldRejoinPending = true;
+	m_aClients[ClientId].m_WorldRejoinPreserveGameState = PreserveGameState;
 	if(m_aClients[ClientId].m_State >= CClient::STATE_READY)
 		SendMapReload(ClientId);
 	if(!SendMap(ClientId))
@@ -2236,6 +2242,7 @@ void CServer::OnNetMsgInfo(int ClientId, const char *pVersion, const char *pPass
 
 	SetClientWorldId(ClientId, GameServer()->SelectWorldForClient(ClientId));
 	m_aClients[ClientId].m_WorldRejoinPending = m_aClients[ClientId].m_WorldId != 0;
+	m_aClients[ClientId].m_WorldRejoinPreserveGameState = false;
 	m_aClients[ClientId].m_State = CClient::STATE_CONNECTING;
 	SendRconType(ClientId, m_AuthManager.NumNonDefaultKeys() > 0);
 	SendCapabilities(ClientId);
@@ -2260,9 +2267,11 @@ void CServer::OnNetMsgReady(int ClientId)
 			pPersistentData = m_aClients[ClientId].m_pPersistentData;
 			m_aClients[ClientId].m_HasPersistentData = false;
 		}
+		const bool PreserveGameState = m_aClients[ClientId].m_WorldRejoinPreserveGameState;
 		m_aClients[ClientId].m_WorldRejoinPending = false;
 		m_aClients[ClientId].m_State = CClient::STATE_READY;
-		GameServer()->OnClientConnected(ClientId, pPersistentData);
+		if(!PreserveGameState)
+			GameServer()->OnClientConnected(ClientId, pPersistentData);
 	}
 
 	// Make rejoining session possible before timeout protection triggers
@@ -2284,6 +2293,8 @@ void CServer::OnNetMsgEnterGame(int ClientId)
 		ClientAddrString(ClientId, true),
 		IsSixup(ClientId));
 	m_aClients[ClientId].m_State = CClient::STATE_INGAME;
+	const bool PreserveGameState = m_aClients[ClientId].m_WorldRejoinPreserveGameState;
+	m_aClients[ClientId].m_WorldRejoinPreserveGameState = false;
 	if(!IsSixup(ClientId))
 	{
 		SendServerInfo(ClientAddr(ClientId), -1, SERVERINFO_EXTENDED, false);
@@ -2294,7 +2305,10 @@ void CServer::OnNetMsgEnterGame(int ClientId)
 		GetServerInfoSixup(&ServerInfoMessage, false);
 		SendMsg(&ServerInfoMessage, MSGFLAG_VITAL | MSGFLAG_FLUSH, ClientId);
 	}
-	GameServer()->OnClientEnter(ClientId);
+	if(PreserveGameState)
+		GameServer()->OnClientMapReloaded(ClientId);
+	else
+		GameServer()->OnClientEnter(ClientId);
 }
 
 void CServer::OnNetMsgRconCmd(int ClientId, const char *pCmd)
@@ -3499,6 +3513,7 @@ int CServer::Run()
 						m_aClients[ClientId].Reset();
 						m_aClients[ClientId].m_HasPersistentData = HasPersistentData;
 						m_aClients[ClientId].m_WorldRejoinPending = true;
+						m_aClients[ClientId].m_WorldRejoinPreserveGameState = false;
 						m_aClients[ClientId].m_State = CClient::STATE_CONNECTING;
 					}
 

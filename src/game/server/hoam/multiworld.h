@@ -135,6 +135,7 @@ public:
 	int FindClientByNameGlobal(const char *pName) const;
 	CPlayer *Player(int ClientId);
 	const CPlayer *Player(int ClientId) const;
+	bool TryResumeTimedOutPlayer(int ClientId, const char *pTimeoutCode);
 	int WorldPlayerCount(int WorldId) const;
 	int WorldVoteOptionCount(int ClientId) const;
 	bool FormatWorldVoteDescription(int ClientId, int Index, char *pBuffer, int BufferSize) const;
@@ -158,6 +159,7 @@ public:
 	bool OnClientDataPersist(int ClientId, void *pData) override;
 	void OnClientConnected(int ClientId, void *pPersistentData) override;
 	void OnClientEnter(int ClientId) override;
+	void OnClientMapReloaded(int ClientId) override;
 	void OnClientDrop(int ClientId, const char *pReason) override;
 	void OnClientPrepareInput(int ClientId, void *pInput) override;
 	void OnClientDirectInput(int ClientId, const void *pInput) override;

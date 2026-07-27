@@ -352,6 +352,7 @@ public:
 	virtual void OnClientConnected(int ClientId, void *pPersistentData) = 0;
 
 	virtual void OnClientEnter(int ClientId) = 0;
+	virtual void OnClientMapReloaded(int ClientId) = 0;
 	virtual void OnClientDrop(int ClientId, const char *pReason) = 0;
 	virtual void OnClientPrepareInput(int ClientId, void *pInput) = 0;
 	virtual void OnClientDirectInput(int ClientId, const void *pInput) = 0;

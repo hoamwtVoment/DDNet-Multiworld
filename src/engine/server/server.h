@@ -148,6 +148,7 @@ public:
 		int m_State;
 		int m_WorldId = 0;
 		bool m_WorldRejoinPending = false;
+		bool m_WorldRejoinPreserveGameState = false;
 		std::shared_ptr<const CWorldMapData> m_pMapTransfer;
 		int m_Latency;
 		int m_SnapRate;
@@ -369,7 +370,7 @@ public:
 	void UnregisterWorldMap(int WorldId);
 	void SetClientWorldId(int ClientId, int WorldId);
 	int ClientWorldId(int ClientId) const;
-	void RejoinClientWorld(int ClientId);
+	void RejoinClientWorld(int ClientId, bool PreserveGameState = false);
 	void SendConnectionReady(int ClientId);
 	void SendRconLine(int ClientId, const char *pLine);
 	// Accepts -1 as ClientId to mean "all clients with at least auth level admin"

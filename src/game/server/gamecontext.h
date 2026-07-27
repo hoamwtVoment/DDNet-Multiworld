@@ -59,6 +59,7 @@ class IMap;
 class IEngine;
 class IStorage;
 struct CAntibotRoundData;
+struct CAntibotCharacterData;
 struct CScoreRandomMapResult;
 struct CScorePlayerResult;
 
@@ -338,6 +339,7 @@ public:
 	void SendWeaponPickup(int ClientId, int Weapon) const;
 	void SendMotd(int ClientId) const;
 	void SendSettings(int ClientId) const;
+	void SendChatCommands(int ClientId);
 	void SendServerAlert(const char *pMessage);
 	void SendModeratorAlert(int ToClientId, const char *pMessage);
 	void SendBroadcast(const char *pText, int ClientId, bool IsImportant = true);
@@ -389,6 +391,7 @@ public:
 	bool OnClientDataPersist(int ClientId, void *pData) override;
 	void OnClientConnected(int ClientId, void *pData) override;
 	void OnClientEnter(int ClientId) override;
+	void OnClientMapReloaded(int ClientId) override;
 	void OnClientDrop(int ClientId, const char *pReason) override;
 	void OnClientPrepareInput(int ClientId, void *pInput) override;
 	void OnClientDirectInput(int ClientId, const void *pInput) override;
@@ -423,6 +426,7 @@ public:
 	void OnPreTickTeehistorian() override;
 	bool OnClientDDNetVersionKnown(int ClientId);
 	void FillAntibot(CAntibotRoundData *pData) override;
+	void FillAntibotCharacter(int ClientId, CAntibotCharacterData *pData);
 	bool ProcessSpamProtection(int ClientId, bool RespectChatInitialDelay = true);
 	int GetDDRaceTeam(int ClientId) const;
 	// Describes the time when the first player joined the server.

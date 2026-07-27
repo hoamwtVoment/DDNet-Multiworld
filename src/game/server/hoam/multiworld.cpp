@@ -6,12 +6,15 @@
 #include <base/str.h>
 #include <base/time.h>
 
+#include <antibot/antibot_data.h>
+
 #include <engine/console.h>
 #include <engine/engine.h>
 #include <engine/server/server.h>
 #include <engine/shared/config.h>
 #include <engine/storage.h>
 
+#include "../entities/character.h"
 #include "../gamecontroller.h"
 #include "../player.h"
 
@@ -410,6 +413,40 @@ CPlayer *CMultiWorldGameServer::Player(int ClientId)
 const CPlayer *CMultiWorldGameServer::Player(int ClientId) const
 {
 	return const_cast<CMultiWorldGameServer *>(this)->Player(ClientId);
+}
+
+bool CMultiWorldGameServer::TryResumeTimedOutPlayer(int ClientId, const char *pTimeoutCode)
+{
+	if(!in_range(ClientId, 0, MAX_CLIENTS - 1))
+		return false;
+
+	const int CurrentWorldId = ClientWorldId(ClientId);
+	for(int TimedOutId = 0; TimedOutId < Server()->MaxClients(); TimedOutId++)
+	{
+		if(TimedOutId == ClientId)
+			continue;
+
+		CPlayer *pTimedOutPlayer = Player(TimedOutId);
+		if(!pTimedOutPlayer || str_comp(pTimedOutPlayer->m_aTimeoutCode, pTimeoutCode))
+			continue;
+
+		const int TimedOutWorldId = ClientWorldId(TimedOutId);
+		if(!Server()->SetTimedOut(TimedOutId, ClientId))
+			continue;
+
+		CGameContext *pTimedOutContext = Context(TimedOutWorldId);
+		if(TimedOutWorldId != CurrentWorldId)
+		{
+			static_cast<CServer *>(m_pServer)->RejoinClientWorld(TimedOutId, true);
+		}
+		else if(pTimedOutContext && pTimedOutPlayer->GetCharacter())
+		{
+			CActiveWorldScope Scope(this, TimedOutWorldId);
+			pTimedOutContext->SendTuningParams(TimedOutId, pTimedOutPlayer->GetCharacter()->m_TuneZone);
+		}
+		return true;
+	}
+	return false;
 }
 
 bool CMultiWorldGameServer::AnyVoteActive() const
@@ -1203,6 +1240,19 @@ void CMultiWorldGameServer::OnClientEnter(int ClientId)
 	UpdateSixupRemoteRosters();
 }
 
+void CMultiWorldGameServer::OnClientMapReloaded(int ClientId)
+{
+	CGameContext *pContext = ContextForClient(ClientId);
+	{
+		CActiveWorldScope Scope(this, pContext->WorldId());
+		pContext->OnClientMapReloaded(ClientId);
+	}
+	if(GlobalVoteActive() && pContext != Context(0))
+		Context(0)->SendVoteSet(ClientId);
+	RefreshWorldVoteMenus();
+	UpdateSixupRemoteRosters();
+}
+
 void CMultiWorldGameServer::OnClientDrop(int ClientId, const char *pReason)
 {
 	RecordReconnectState(ClientId);
@@ -1327,7 +1377,20 @@ void CMultiWorldGameServer::TeehistorianRecordPlayerName(int ClientId, const cha
 void CMultiWorldGameServer::TeehistorianRecordPlayerFinish(int ClientId, int TimeTicks) { ContextForClient(ClientId)->TeehistorianRecordPlayerFinish(ClientId, TimeTicks); }
 void CMultiWorldGameServer::TeehistorianRecordTeamFinish(int TeamId, int TimeTicks) { ContextForCommand(-1)->TeehistorianRecordTeamFinish(TeamId, TimeTicks); }
 void CMultiWorldGameServer::TeehistorianRecordAuthLogin(int ClientId, int Level, const char *pAuthName) { ContextForClient(ClientId)->TeehistorianRecordAuthLogin(ClientId, Level, pAuthName); }
-void CMultiWorldGameServer::FillAntibot(CAntibotRoundData *pData) { Context(0)->FillAntibot(pData); }
+void CMultiWorldGameServer::FillAntibot(CAntibotRoundData *pData)
+{
+	Context(0)->FillAntibot(pData);
+	for(auto &[WorldId, World] : m_Worlds)
+	{
+		if(WorldId == 0 || !World.m_Initialized)
+			continue;
+		for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
+		{
+			if(World.m_pGame->m_apPlayers[ClientId])
+				World.m_pGame->FillAntibotCharacter(ClientId, &pData->m_aCharacters[ClientId]);
+		}
+	}
+}
 void CMultiWorldGameServer::OnUpdatePlayerServerInfo(CJsonWriter *pJsonWriter, int ClientId) { ContextForClient(ClientId)->OnUpdatePlayerServerInfo(pJsonWriter, ClientId); }
 
 void CMultiWorldGameServer::ConWorldAdd(IConsole::IResult *pResult, void *pUserData)
