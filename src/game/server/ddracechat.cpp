@@ -63,7 +63,7 @@ void CGameContext::ConInfo(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConList(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	int ClientId = pResult->m_ClientId;
 	if(!CheckClientId(ClientId))
 		return;
@@ -76,7 +76,7 @@ void CGameContext::ConList(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConHelp(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	if(pResult->NumArguments() == 0)
 	{
@@ -112,7 +112,7 @@ void CGameContext::ConHelp(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConSettings(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	if(pResult->NumArguments() == 0)
 	{
@@ -251,7 +251,7 @@ static void ToggleSpecPause(IConsole::IResult *pResult, void *pUserData, int Pau
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	IServer *pServ = pSelf->Server();
 	CPlayer *pPlayer = pSelf->m_apPlayers[pResult->m_ClientId];
 	if(!pPlayer)
@@ -291,7 +291,7 @@ static void ToggleSpecPauseVoted(IConsole::IResult *pResult, void *pUserData, in
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	CPlayer *pPlayer = pSelf->m_apPlayers[pResult->m_ClientId];
 	if(!pPlayer)
 		return;
@@ -327,7 +327,7 @@ void CGameContext::ConToggleSpec(IConsole::IResult *pResult, void *pUserData)
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	CPlayer *pPlayer = pSelf->m_apPlayers[pResult->m_ClientId];
 	if(!pPlayer)
 		return;
@@ -361,7 +361,7 @@ void CGameContext::ConTogglePauseVoted(IConsole::IResult *pResult, void *pUserDa
 
 void CGameContext::ConTeamTop5(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -406,7 +406,7 @@ void CGameContext::ConTeamTop5(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConTop(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -424,7 +424,7 @@ void CGameContext::ConTop(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConTimes(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -481,7 +481,7 @@ void CGameContext::ConTimes(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConDND(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -495,7 +495,7 @@ void CGameContext::ConDND(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConWhispers(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -509,7 +509,7 @@ void CGameContext::ConWhispers(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConMap(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -537,7 +537,7 @@ void CGameContext::ConMap(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConMapInfo(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -561,7 +561,7 @@ void CGameContext::ConMapInfo(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConTimeout(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -600,7 +600,7 @@ void CGameContext::ConTimeout(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConPractice(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -682,7 +682,7 @@ void CGameContext::ConPractice(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConUnPractice(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -749,7 +749,7 @@ void CGameContext::ConUnPractice(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConPracticeCmdList(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	char aPracticeCommands[256] = "Available practice commands: ";
 	for(const IConsole::ICommandInfo *pCmd = pSelf->Console()->FirstCommandInfo(pResult->m_ClientId, CMDFLAG_PRACTICE);
@@ -771,7 +771,7 @@ void CGameContext::ConPracticeCmdList(IConsole::IResult *pResult, void *pUserDat
 
 void CGameContext::ConSwap(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	const char *pName = pResult->GetString(0);
 
 	if(!CheckClientId(pResult->m_ClientId))
@@ -881,7 +881,7 @@ void CGameContext::ConSwap(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConCancelSwap(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
@@ -919,7 +919,7 @@ void CGameContext::ConCancelSwap(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConSave(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -938,7 +938,7 @@ void CGameContext::ConSave(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConLoad(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -956,7 +956,7 @@ void CGameContext::ConLoad(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConTeamRank(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -974,7 +974,7 @@ void CGameContext::ConTeamRank(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConRank(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -992,7 +992,7 @@ void CGameContext::ConRank(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConLock(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -1037,7 +1037,7 @@ void CGameContext::ConLock(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConUnlock(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -1147,7 +1147,7 @@ void CGameContext::AttemptJoinTeam(int ClientId, int Team)
 
 void CGameContext::ConInvite(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	auto *pController = pSelf->m_pController;
 	const char *pName = pResult->GetString(0);
 
@@ -1201,7 +1201,7 @@ void CGameContext::ConInvite(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConTeam0Mode(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	auto *pController = pSelf->m_pController;
 
 	if(!CheckClientId(pResult->m_ClientId))
@@ -1274,7 +1274,7 @@ void CGameContext::ConTeam0Mode(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConTeam(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -1317,7 +1317,7 @@ void CGameContext::ConTeam(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConJoin(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -1349,7 +1349,7 @@ void CGameContext::ConWhisper(IConsole::IResult *pResult, void *pUserData)
 void CGameContext::ConSetEyeEmote(IConsole::IResult *pResult,
 	void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -1376,7 +1376,7 @@ void CGameContext::ConSetEyeEmote(IConsole::IResult *pResult,
 
 void CGameContext::ConEyeEmote(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(g_Config.m_SvEmotionalTees == -1)
 	{
 		log_info("chatresp", "Emotes are disabled.");
@@ -1431,7 +1431,7 @@ void CGameContext::ConEyeEmote(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConNinjaJetpack(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -1446,7 +1446,7 @@ void CGameContext::ConNinjaJetpack(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConShowOthers(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -1466,7 +1466,7 @@ void CGameContext::ConShowOthers(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConShowAll(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -1494,7 +1494,7 @@ void CGameContext::ConShowAll(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConSpecTeam(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -1510,7 +1510,7 @@ void CGameContext::ConSpecTeam(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConSayTime(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -1550,7 +1550,7 @@ void CGameContext::ConSayTime(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConSayTimeAll(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -1574,7 +1574,7 @@ void CGameContext::ConSayTimeAll(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConTime(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -1597,7 +1597,7 @@ static const char s_aaMsg[4][128] = {"game/round timer.", "broadcast.", "both ga
 
 void CGameContext::ConSetTimerType(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
@@ -1649,7 +1649,7 @@ void CGameContext::ConSetTimerType(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConRescue(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 	CPlayer *pPlayer = pSelf->m_apPlayers[pResult->m_ClientId];
@@ -1684,7 +1684,7 @@ void CGameContext::ConRescue(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConRescueMode(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 	CPlayer *pPlayer = pSelf->m_apPlayers[pResult->m_ClientId];
@@ -1741,7 +1741,7 @@ void CGameContext::ConRescueMode(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConBack(IConsole::IResult *pResult, void *pUserData)
 {
-	auto *pSelf = static_cast<CGameContext *>(pUserData);
+	auto *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(auto *pChr = pSelf->GetPracticeCharacter(pResult))
 	{
 		auto *pPlayer = pChr->GetPlayer();
@@ -1758,7 +1758,7 @@ void CGameContext::ConBack(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConTeleTo(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 	CPlayer *pCallingPlayer = pSelf->m_apPlayers[pResult->m_ClientId];
@@ -1809,7 +1809,7 @@ void CGameContext::ConTeleTo(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConTeleXY(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 	CPlayer *pCallingPlayer = pSelf->m_apPlayers[pResult->m_ClientId];
@@ -1887,7 +1887,7 @@ void CGameContext::ConTeleXY(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConTeleCursor(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 	CPlayer *pPlayer = pSelf->m_apPlayers[pResult->m_ClientId];
@@ -1934,7 +1934,7 @@ void CGameContext::ConTeleCursor(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConLastTele(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 	CPlayer *pPlayer = pSelf->m_apPlayers[pResult->m_ClientId];
@@ -1983,7 +1983,7 @@ CCharacter *CGameContext::GetPracticeCharacter(IConsole::IResult *pResult)
 
 void CGameContext::ConPracticeToTeleporter(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	CCharacter *pChr = pSelf->GetPracticeCharacter(pResult);
 	if(pChr)
 	{
@@ -2003,7 +2003,7 @@ void CGameContext::ConPracticeToTeleporter(IConsole::IResult *pResult, void *pUs
 
 void CGameContext::ConPracticeToCheckTeleporter(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	CCharacter *pChr = pSelf->GetPracticeCharacter(pResult);
 	if(pChr)
 	{
@@ -2023,7 +2023,7 @@ void CGameContext::ConPracticeToCheckTeleporter(IConsole::IResult *pResult, void
 
 void CGameContext::ConPracticeUnSolo(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 	CPlayer *pPlayer = pSelf->m_apPlayers[pResult->m_ClientId];
@@ -2051,7 +2051,7 @@ void CGameContext::ConPracticeUnSolo(IConsole::IResult *pResult, void *pUserData
 
 void CGameContext::ConPracticeSolo(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 	CPlayer *pPlayer = pSelf->m_apPlayers[pResult->m_ClientId];
@@ -2079,7 +2079,7 @@ void CGameContext::ConPracticeSolo(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConPracticeUnDeep(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	auto *pChr = pSelf->GetPracticeCharacter(pResult);
 	if(!pChr)
 		return;
@@ -2090,7 +2090,7 @@ void CGameContext::ConPracticeUnDeep(IConsole::IResult *pResult, void *pUserData
 
 void CGameContext::ConPracticeDeep(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	auto *pChr = pSelf->GetPracticeCharacter(pResult);
 	if(!pChr)
 		return;
@@ -2100,7 +2100,7 @@ void CGameContext::ConPracticeDeep(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConPracticeUnLiveFreeze(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	auto *pChr = pSelf->GetPracticeCharacter(pResult);
 	if(!pChr)
 		return;
@@ -2110,7 +2110,7 @@ void CGameContext::ConPracticeUnLiveFreeze(IConsole::IResult *pResult, void *pUs
 
 void CGameContext::ConPracticeLiveFreeze(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	auto *pChr = pSelf->GetPracticeCharacter(pResult);
 	if(!pChr)
 		return;
@@ -2120,140 +2120,140 @@ void CGameContext::ConPracticeLiveFreeze(IConsole::IResult *pResult, void *pUser
 
 void CGameContext::ConPracticeShotgun(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConShotgun(pResult, pUserData);
 }
 
 void CGameContext::ConPracticeGrenade(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConGrenade(pResult, pUserData);
 }
 
 void CGameContext::ConPracticeLaser(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConLaser(pResult, pUserData);
 }
 
 void CGameContext::ConPracticeJetpack(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConJetpack(pResult, pUserData);
 }
 
 void CGameContext::ConPracticeEndlessJump(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConEndlessJump(pResult, pUserData);
 }
 
 void CGameContext::ConPracticeSetJumps(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConSetJumps(pResult, pUserData);
 }
 
 void CGameContext::ConPracticeWeapons(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConWeapons(pResult, pUserData);
 }
 
 void CGameContext::ConPracticeUnShotgun(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConUnShotgun(pResult, pUserData);
 }
 
 void CGameContext::ConPracticeUnGrenade(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConUnGrenade(pResult, pUserData);
 }
 
 void CGameContext::ConPracticeUnLaser(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConUnLaser(pResult, pUserData);
 }
 
 void CGameContext::ConPracticeUnJetpack(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConUnJetpack(pResult, pUserData);
 }
 
 void CGameContext::ConPracticeUnEndlessJump(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConUnEndlessJump(pResult, pUserData);
 }
 
 void CGameContext::ConPracticeUnWeapons(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConUnWeapons(pResult, pUserData);
 }
 
 void CGameContext::ConPracticeNinja(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConNinja(pResult, pUserData);
 }
 
 void CGameContext::ConPracticeUnNinja(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConUnNinja(pResult, pUserData);
 }
 
 void CGameContext::ConPracticeEndlessHook(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConEndlessHook(pResult, pUserData);
 }
 
 void CGameContext::ConPracticeUnEndlessHook(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConUnEndlessHook(pResult, pUserData);
 }
 
 void CGameContext::ConPracticeSetSwitch(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConSetSwitch(pResult, pUserData);
 }
 
 void CGameContext::ConPracticeToggleInvincible(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConToggleInvincible(pResult, pUserData);
 }
 
 void CGameContext::ConPracticeToggleCollision(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	auto *pChr = pSelf->GetPracticeCharacter(pResult);
 	if(!pChr)
 		return;
@@ -2263,7 +2263,7 @@ void CGameContext::ConPracticeToggleCollision(IConsole::IResult *pResult, void *
 
 void CGameContext::ConPracticeToggleHookCollision(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	auto *pChr = pSelf->GetPracticeCharacter(pResult);
 	if(!pChr)
 		return;
@@ -2273,7 +2273,7 @@ void CGameContext::ConPracticeToggleHookCollision(IConsole::IResult *pResult, vo
 
 void CGameContext::ConPracticeToggleHitOthers(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	auto *pChr = pSelf->GetPracticeCharacter(pResult);
 	if(!pChr)
 		return;
@@ -2301,21 +2301,21 @@ void CGameContext::ConPracticeToggleHitOthers(IConsole::IResult *pResult, void *
 
 void CGameContext::ConPracticeAddWeapon(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConAddWeapon(pResult, pUserData);
 }
 
 void CGameContext::ConPracticeRemoveWeapon(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pSelf->GetPracticeCharacter(pResult))
 		ConRemoveWeapon(pResult, pUserData);
 }
 
 void CGameContext::ConProtectedKill(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 	CPlayer *pPlayer = pSelf->m_apPlayers[pResult->m_ClientId];
@@ -2335,7 +2335,7 @@ void CGameContext::ConProtectedKill(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConPoints(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -2353,7 +2353,7 @@ void CGameContext::ConPoints(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConTopPoints(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
@@ -2371,7 +2371,7 @@ void CGameContext::ConTopPoints(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConTimeCP(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 

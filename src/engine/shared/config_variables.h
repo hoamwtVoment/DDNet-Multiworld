@@ -596,6 +596,10 @@ MACRO_CONFIG_INT(SvTeam, sv_team, 1, 0, 3, CFGFLAG_SERVER | CFGFLAG_GAME, "Teams
 MACRO_CONFIG_INT(SvMinTeamSize, sv_min_team_size, 2, 1, SERVER_MAX_CLIENTS, CFGFLAG_SERVER | CFGFLAG_GAME, "Minimum team size (finishing in a team smaller than this size gives you no teamrank)")
 MACRO_CONFIG_INT(SvMaxTeamSize, sv_max_team_size, SERVER_MAX_CLIENTS, 1, SERVER_MAX_CLIENTS, CFGFLAG_SERVER | CFGFLAG_GAME, "Maximum team size")
 MACRO_CONFIG_INT(SvMapVote, sv_map_vote, 1, 0, 1, CFGFLAG_SERVER, "Whether to allow /map")
+MACRO_CONFIG_INT(SvWorldVoteMenu, sv_world_vote_menu, 0, 0, 1, CFGFLAG_SERVER, "Show the multi-world list in the vote menu")
+MACRO_CONFIG_INT(SvWorldShowSpectators, sv_world_show_spectators, 1, 0, 1, CFGFLAG_SERVER, "Show players from other worlds as spectators")
+MACRO_CONFIG_INT(SvWorldAllowCrossWhisper, sv_world_allow_cross_whisper, 1, 0, 1, CFGFLAG_SERVER, "Allow private messages between players in different worlds")
+MACRO_CONFIG_INT(SvWorldReconnectTimeout, sv_world_reconnect_timeout, 300, 0, 86400, CFGFLAG_SERVER, "Seconds a disconnected player keeps their previous world")
 
 MACRO_CONFIG_STR(SvAnnouncementFilename, sv_announcement_filename, IO_MAX_PATH_LENGTH, "announcement.txt", CFGFLAG_SERVER, "File which contains the announcements, one on each line")
 MACRO_CONFIG_INT(SvAnnouncementInterval, sv_announcement_interval, 120, 1, 9999, CFGFLAG_SERVER, "The time (minutes) for how often an announcement will be displayed from the announcement file")

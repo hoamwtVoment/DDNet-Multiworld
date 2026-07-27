@@ -2169,6 +2169,8 @@ if(SERVER)
     gameworld.h
     interactions.cpp
     interactions.h
+    hoam/multiworld.cpp
+    hoam/multiworld.h
     mutes.cpp
     player.cpp
     player.h

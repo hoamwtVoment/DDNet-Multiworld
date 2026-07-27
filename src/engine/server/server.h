@@ -21,8 +21,10 @@
 #include <engine/shared/snapshot.h>
 #include <engine/shared/uuid_manager.h>
 
+#include <map>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 #if defined(CONF_UPNP)
@@ -85,6 +87,7 @@ class CServer : public IServer
 
 	int m_PreviousDebugDummies = 0;
 	void UpdateDebugDummies(bool ForceDisconnect);
+	int ActiveBroadcastWorldId() const;
 
 public:
 	class IGameServer *GameServer() { return m_pGameServer; }
@@ -110,6 +113,8 @@ public:
 	};
 
 	static const char *DnsblStateStr(EDnsblState State);
+
+	class CWorldMapData;
 
 	class CClient
 	{
@@ -141,6 +146,9 @@ public:
 
 		// connection state info
 		int m_State;
+		int m_WorldId = 0;
+		bool m_WorldRejoinPending = false;
+		std::shared_ptr<const CWorldMapData> m_pMapTransfer;
 		int m_Latency;
 		int m_SnapRate;
 
@@ -264,6 +272,18 @@ public:
 	unsigned int m_aCurrentMapSize[NUM_MAP_TYPES];
 	char m_aMapDownloadUrl[256];
 
+	class CWorldMapData
+	{
+	public:
+		int m_WorldId = 0;
+		std::string m_MapName;
+		SHA256_DIGEST m_aSha256[NUM_MAP_TYPES];
+		unsigned m_aCrc[NUM_MAP_TYPES] = {};
+		std::vector<unsigned char> m_avData[NUM_MAP_TYPES];
+		std::string m_MapDownloadUrl;
+	};
+	std::map<int, std::shared_ptr<const CWorldMapData>> m_WorldMapData;
+
 	CDemoRecorder m_aDemoRecorder[NUM_RECORDERS];
 	CAuthManager m_AuthManager;
 
@@ -323,6 +343,7 @@ public:
 	int ClientCountry(int ClientId) const override;
 	bool ClientSlotEmpty(int ClientId) const override;
 	bool ClientIngame(int ClientId) const override;
+	bool ClientInActiveWorld(int ClientId) const override;
 	int Port() const override;
 	int MaxClients() const override;
 	int ClientCount() const override;
@@ -341,9 +362,14 @@ public:
 
 	void SendRconType(int ClientId, bool UsernameReq);
 	void SendCapabilities(int ClientId);
-	void SendMap(int ClientId);
-	void SendMapData(int ClientId, int Chunk);
+	bool SendMap(int ClientId);
+	bool SendMapData(int ClientId, int Chunk);
 	void SendMapReload(int ClientId);
+	bool RegisterWorldMap(int WorldId, IMap *pMap);
+	void UnregisterWorldMap(int WorldId);
+	void SetClientWorldId(int ClientId, int WorldId);
+	int ClientWorldId(int ClientId) const;
+	void RejoinClientWorld(int ClientId);
 	void SendConnectionReady(int ClientId);
 	void SendRconLine(int ClientId, const char *pLine);
 	// Accepts -1 as ClientId to mean "all clients with at least auth level admin"

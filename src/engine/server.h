@@ -65,6 +65,7 @@ public:
 	virtual int ClientCountry(int ClientId) const = 0;
 	virtual bool ClientSlotEmpty(int ClientId) const = 0;
 	virtual bool ClientIngame(int ClientId) const = 0;
+	virtual bool ClientInActiveWorld(int ClientId) const = 0;
 	virtual bool GetClientInfo(int ClientId, CClientInfo *pInfo) const = 0;
 	virtual void SetClientDDNetVersion(int ClientId, int DDNetVersion) = 0;
 	virtual const NETADDR *ClientAddr(int ClientId) const = 0;
@@ -92,7 +93,7 @@ public:
 		if(ClientId == -1)
 		{
 			for(int i = 0; i < MaxClients(); i++)
-				if(ClientIngame(i))
+				if(ClientIngame(i) && ClientInActiveWorld(i))
 					Result = SendPackMsgTranslate(pMsg, Flags, i);
 		}
 		else
@@ -110,7 +111,7 @@ public:
 		if(ClientId == -1)
 		{
 			for(int i = 0; i < MaxClients(); i++)
-				if(ClientIngame(i) && IsSixup(i))
+				if(ClientIngame(i) && ClientInActiveWorld(i) && IsSixup(i))
 					Result = SendPackMsgOne(pMsg, Flags, i);
 		}
 		else if(IsSixup(ClientId))
@@ -373,6 +374,14 @@ public:
 
 	virtual IMap *Map() = 0;
 	virtual const IMap *Map() const = 0;
+	// Multi-world routing. World 0 is always the main world.
+	virtual IMap *MapForClient(int ClientId) = 0;
+	virtual const IMap *MapForClient(int ClientId) const = 0;
+	virtual int ClientWorldId(int ClientId) const = 0;
+	// Called before the initial map is sent. Returns the selected world ID.
+	virtual int SelectWorldForClient(int ClientId) = 0;
+	// Returns the world currently executing a game callback, or -1 outside one.
+	virtual int ActiveWorldId() const = 0;
 	virtual CNetObjHandler *GetNetObjHandler() = 0;
 	virtual protocol7::CNetObjHandler *GetNetObjHandler7() = 0;
 

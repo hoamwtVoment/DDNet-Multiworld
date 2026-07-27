@@ -244,7 +244,7 @@ void CGameContext::ConMute(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConMuteId(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	const int Victim = pResult->GetVictim();
 	if(!CheckClientId(Victim) || !pSelf->m_apPlayers[Victim])
@@ -259,7 +259,7 @@ void CGameContext::ConMuteId(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConMuteIp(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	NETADDR Addr;
 	if(net_addr_from_str(&Addr, pResult->GetString(0)) != 0)
@@ -275,14 +275,14 @@ void CGameContext::ConMuteIp(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConUnmute(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	pSelf->m_Mutes.UnmuteIndex(pResult->GetInteger(0));
 }
 
 void CGameContext::ConUnmuteId(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	const int Victim = pResult->GetVictim();
 	if(!CheckClientId(Victim) || !pSelf->m_apPlayers[Victim])
@@ -296,7 +296,7 @@ void CGameContext::ConUnmuteId(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConUnmuteIp(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	NETADDR Addr;
 	if(net_addr_from_str(&Addr, pResult->GetString(0)) != 0)
@@ -310,7 +310,7 @@ void CGameContext::ConUnmuteIp(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConMutes(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	pSelf->m_Mutes.Print(pResult->NumArguments() > 0 ? pResult->GetInteger(0) : 1);
 }
@@ -322,7 +322,7 @@ void CGameContext::ConVoteMute(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConVoteMuteId(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	const int Victim = pResult->GetVictim();
 	if(!CheckClientId(Victim) || !pSelf->m_apPlayers[Victim])
@@ -337,7 +337,7 @@ void CGameContext::ConVoteMuteId(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConVoteMuteIp(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	NETADDR Addr;
 	if(net_addr_from_str(&Addr, pResult->GetString(0)) != 0)
@@ -353,14 +353,14 @@ void CGameContext::ConVoteMuteIp(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConVoteUnmute(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	pSelf->m_VoteMutes.UnmuteIndex(pResult->GetInteger(0));
 }
 
 void CGameContext::ConVoteUnmuteId(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	const int Victim = pResult->GetVictim();
 	if(!CheckClientId(Victim) || !pSelf->m_apPlayers[Victim])
@@ -374,7 +374,7 @@ void CGameContext::ConVoteUnmuteId(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConVoteUnmuteIp(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	NETADDR Addr;
 	if(net_addr_from_str(&Addr, pResult->GetString(0)) != 0)
@@ -388,7 +388,7 @@ void CGameContext::ConVoteUnmuteIp(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConVoteMutes(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	pSelf->m_VoteMutes.Print(pResult->NumArguments() > 0 ? pResult->GetInteger(0) : 1);
 }

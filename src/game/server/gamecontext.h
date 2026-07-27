@@ -111,6 +111,8 @@ private:
 
 class CGameContext : public IGameServer
 {
+	friend class CMultiWorldGameServer;
+
 	IServer *m_pServer;
 	IConfigManager *m_pConfigManager;
 	CConfig *m_pConfig;
@@ -134,6 +136,9 @@ class CGameContext : public IGameServer
 	CPrng m_Prng;
 
 	bool m_Resetting;
+	class CMultiWorldGameServer *m_pMultiWorld;
+	int m_WorldId;
+	bool m_PrimaryWorld;
 
 	static std::optional<std::vector<int>> ClientsForVictim(int ClientId, const char *pVictim, void *pUser);
 	static void CommandCallback(int ClientId, int FlagMask, const char *pCmd, IConsole::IResult *pResult, void *pUser);
@@ -204,6 +209,11 @@ public:
 	IStorage *Storage() { return m_pStorage; }
 	IMap *Map() override { return m_pMap.get(); }
 	const IMap *Map() const override { return m_pMap.get(); }
+	IMap *MapForClient(int ClientId) override { return Map(); }
+	const IMap *MapForClient(int ClientId) const override { return Map(); }
+	int ClientWorldId(int ClientId) const override { return m_WorldId; }
+	int SelectWorldForClient(int ClientId) override { return m_WorldId; }
+	int ActiveWorldId() const override { return m_WorldId; }
 	CCollision *Collision() { return &m_Collision; }
 	CTuningParams *GlobalTuning() { return &m_aTuningList[0]; }
 	CTuningParams *TuningList() { return m_aTuningList; }
@@ -217,6 +227,12 @@ public:
 	~CGameContext() override;
 
 	void Clear();
+	void SetMultiWorldContext(class CMultiWorldGameServer *pMultiWorld, int WorldId, bool PrimaryWorld, IServer *pServer, IConfigManager *pConfigManager, IConsole *pConsole, IEngine *pEngine, IStorage *pStorage, IAntibot *pAntibot);
+	[[nodiscard]] bool LoadWorldMap(const char *pMapName);
+	int WorldId() const { return m_WorldId; }
+	bool IsPrimaryWorld() const { return m_PrimaryWorld; }
+	class CMultiWorldGameServer *MultiWorld() const { return m_pMultiWorld; }
+	static CGameContext *CommandContext(void *pUserData, int ClientId);
 
 	CEventHandler m_Events;
 	CPlayer *m_apPlayers[MAX_CLIENTS];
@@ -250,10 +266,13 @@ public:
 	void SendVoteSet(int ClientId);
 	void SendVoteStatus(int ClientId, int Total, int Yes, int No);
 	void AbortVoteKickOnDisconnect(int ClientId);
+	CPlayer *VotePlayer(int ClientId);
+	const CPlayer *VotePlayer(int ClientId) const;
 
 	int m_VoteCreator;
 	int m_VoteType;
 	int64_t m_VoteCloseTime;
+	bool m_VoteGlobal;
 	bool m_VoteUpdate;
 	int m_VotePos;
 	char m_aVoteDescription[VOTE_DESC_LENGTH];
@@ -305,6 +324,7 @@ public:
 		FLAG_SIX = 1 << 0,
 		FLAG_SIXUP = 1 << 1,
 	};
+	void SendVoteChat(const char *pText, int VersionFlags = FLAG_SIX | FLAG_SIXUP);
 
 	// network
 	void CallVote(int ClientId, const char *pDesc, const char *pCmd, const char *pReason, const char *pChatmsg, const char *pSixupDesc = nullptr);

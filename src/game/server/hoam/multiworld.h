@@ -1,0 +1,197 @@
+#ifndef GAME_SERVER_HOAM_MULTIWORLD_H
+#define GAME_SERVER_HOAM_MULTIWORLD_H
+
+#include "../gamecontext.h"
+
+#include <engine/shared/config.h>
+
+#include <array>
+#include <bitset>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+class CMultiWorldGameServer final : public IGameServer
+{
+	friend class CGameContext;
+
+	struct CWorld
+	{
+		int m_Id = 0;
+		int m_MaxPlayers = MAX_CLIENTS;
+		std::string m_MapName;
+		std::unique_ptr<CGameContext> m_pGame;
+		CConfig m_Config;
+		bool m_Initialized = false;
+	};
+
+	struct CReconnectState
+	{
+		int m_WorldId = 0;
+		int64_t m_DisconnectTime = 0;
+	};
+
+	struct CWorldInvite
+	{
+		bool m_Active = false;
+		int m_InviterId = -1;
+		int m_WorldId = 0;
+		int64_t m_ExpireTime = 0;
+	};
+
+	enum class EReconnectFeedback
+	{
+		NONE,
+		RESTORED,
+		EXPIRED,
+		UNAVAILABLE,
+	};
+
+	IServer *m_pServer = nullptr;
+	IConfigManager *m_pConfigManager = nullptr;
+	IConsole *m_pConsole = nullptr;
+	IEngine *m_pEngine = nullptr;
+	IStorage *m_pStorage = nullptr;
+	IAntibot *m_pAntibot = nullptr;
+
+	std::map<int, CWorld> m_Worlds;
+	std::map<std::string, CReconnectState> m_ReconnectStates;
+	std::map<int, std::string> m_PendingMapChanges;
+	std::set<int> m_PendingWorldRemovals;
+	std::array<int, MAX_CLIENTS> m_aClientWorldIds{};
+	std::array<EReconnectFeedback, MAX_CLIENTS> m_aReconnectFeedback{};
+	std::array<int, MAX_CLIENTS> m_aReconnectFeedbackWorld{};
+	std::array<CWorldInvite, MAX_CLIENTS> m_aWorldInvites{};
+	std::array<std::bitset<MAX_CLIENTS>, MAX_CLIENTS> m_aSixupRemoteKnown{};
+	int m_ActiveWorldId = -1;
+	bool m_Initialized = false;
+
+	class CActiveWorldScope
+	{
+		CMultiWorldGameServer *m_pMultiWorld;
+		int m_PreviousWorldId;
+
+	public:
+		CActiveWorldScope(CMultiWorldGameServer *pMultiWorld, int WorldId);
+		~CActiveWorldScope();
+	};
+
+	CWorld *FindWorld(int WorldId);
+	const CWorld *FindWorld(int WorldId) const;
+	CGameContext *Context(int WorldId);
+	const CGameContext *Context(int WorldId) const;
+	CGameContext *ContextForClient(int ClientId);
+	const CGameContext *ContextForClient(int ClientId) const;
+	bool InitializeWorld(CWorld &World);
+	void ShutdownWorld(CWorld &World);
+	bool AddWorld(int WorldId, const char *pMapName, int MaxPlayers);
+	bool RemoveWorld(int WorldId);
+	bool SetWorldMap(int WorldId, const char *pMapName);
+	bool SetWorldMaxPlayers(int WorldId, int MaxPlayers);
+	void PrintWorld(const CWorld &World) const;
+	std::string ReconnectKey(int ClientId) const;
+	void RecordReconnectState(int ClientId);
+	void ExpireReconnectStates();
+	void SendReconnectFeedback(int ClientId);
+	void RefreshWorldVoteMenus();
+	void SendRemotePlayerInfos(int SnappingClient);
+	void SendSixupRemoteClientInfo(int ViewerId, int TargetId);
+	void RemoveSixupRemotePlayer(int TargetId);
+	void UpdateSixupRemoteRosters();
+	void ExpireWorldInvites();
+	void ClearWorldInvite(int ClientId);
+	void SendGlobalChat(const char *pText, int VersionFlags = CGameContext::FLAG_SIX | CGameContext::FLAG_SIXUP);
+	bool AnyVoteActive() const;
+
+	static void ConWorldAdd(IConsole::IResult *pResult, void *pUserData);
+	static void ConWorldRemove(IConsole::IResult *pResult, void *pUserData);
+	static void ConWorldList(IConsole::IResult *pResult, void *pUserData);
+	static void ConWorldInfo(IConsole::IResult *pResult, void *pUserData);
+	static void ConWorldMovePlayer(IConsole::IResult *pResult, void *pUserData);
+	static void ConWorldSetMap(IConsole::IResult *pResult, void *pUserData);
+	static void ConWorldSetMaxPlayers(IConsole::IResult *pResult, void *pUserData);
+	static void ConWorldJoin(IConsole::IResult *pResult, void *pUserData);
+	static void ConWorldSpectatePlayer(IConsole::IResult *pResult, void *pUserData);
+	static void ConWorldInvite(IConsole::IResult *pResult, void *pUserData);
+	static void ConWorldInviteResponse(IConsole::IResult *pResult, void *pUserData);
+	static void ConchainWorldVoteMenu(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
+
+public:
+	CMultiWorldGameServer();
+	~CMultiWorldGameServer() override;
+
+	IServer *Server() const { return m_pServer; }
+	IConsole *Console() const { return m_pConsole; }
+	CGameContext *ContextForCommand(int ClientId);
+	const CGameContext *ContextForCommand(int ClientId) const;
+	bool MovePlayer(int ClientId, int WorldId, bool FromMenu = false);
+	void RequestWorldMapChange(int WorldId, const char *pMapName);
+	bool SameWorld(int ClientId1, int ClientId2) const;
+	int FindClientByNameGlobal(const char *pName) const;
+	CPlayer *Player(int ClientId);
+	const CPlayer *Player(int ClientId) const;
+	int WorldPlayerCount(int WorldId) const;
+	int WorldCount() const { return (int)m_Worlds.size(); }
+	bool FormatWorldVoteDescription(int Index, char *pBuffer, int BufferSize) const;
+	bool ParseWorldVoteDescription(const char *pDescription, int *pWorldId) const;
+	void ResetClientVoteMenu(int ClientId);
+	void RefreshSixupRemoteClientInfo(int ClientId);
+	bool GlobalVoteActive() const;
+	void CallGlobalManagementVote(const CNetMsg_Cl_CallVote *pMsg, int ClientId);
+	void CastGlobalVote(const CNetMsg_Cl_Vote *pMsg, int ClientId);
+	void OnGlobalVoteClientDrop(int ClientId);
+	bool SpectatePlayer(int ClientId, int DelayMinutes);
+
+	void OnInit(const void *pPersistentData) override;
+	void OnConsoleInit() override;
+	[[nodiscard]] bool OnMapChange(char *pNewMapName, int MapNameSize) override;
+	void OnShutdown(void *pPersistentData) override;
+	void OnTick() override;
+	void OnSnap(int ClientId, bool GlobalSnap, bool RecordingDemo) override;
+	void OnPostGlobalSnap() override;
+	void OnMessage(int MsgId, CUnpacker *pUnpacker, int ClientId) override;
+	bool OnClientDataPersist(int ClientId, void *pData) override;
+	void OnClientConnected(int ClientId, void *pPersistentData) override;
+	void OnClientEnter(int ClientId) override;
+	void OnClientDrop(int ClientId, const char *pReason) override;
+	void OnClientPrepareInput(int ClientId, void *pInput) override;
+	void OnClientDirectInput(int ClientId, const void *pInput) override;
+	void OnClientPredictedInput(int ClientId, const void *pInput) override;
+	void OnClientPredictedEarlyInput(int ClientId, const void *pInput) override;
+	void PreInputClients(int ClientId, bool *pClients) override;
+	bool IsClientReady(int ClientId) const override;
+	bool IsClientPlayer(int ClientId) const override;
+	bool IsClientHighBandwidth(int ClientId) const override;
+	int PersistentDataSize() const override;
+	int PersistentClientDataSize() const override;
+	CUuid GameUuid() const override;
+	const char *GameType() const override;
+	const char *Version() const override;
+	const char *NetVersion() const override;
+	IMap *Map() override;
+	const IMap *Map() const override;
+	IMap *MapForClient(int ClientId) override;
+	const IMap *MapForClient(int ClientId) const override;
+	int ClientWorldId(int ClientId) const override;
+	int SelectWorldForClient(int ClientId) override;
+	int ActiveWorldId() const override { return m_ActiveWorldId; }
+	CNetObjHandler *GetNetObjHandler() override;
+	protocol7::CNetObjHandler *GetNetObjHandler7() override;
+	void OnPreTickTeehistorian() override;
+	void OnSetAuthed(int ClientId, int Level) override;
+	bool PlayerExists(int ClientId) const override;
+	void TeehistorianRecordAntibot(const void *pData, int DataSize) override;
+	void TeehistorianRecordPlayerJoin(int ClientId, bool Sixup) override;
+	void TeehistorianRecordPlayerDrop(int ClientId, const char *pReason) override;
+	void TeehistorianRecordPlayerRejoin(int ClientId) override;
+	void TeehistorianRecordPlayerName(int ClientId, const char *pName) override;
+	void TeehistorianRecordPlayerFinish(int ClientId, int TimeTicks) override;
+	void TeehistorianRecordTeamFinish(int TeamId, int TimeTicks) override;
+	void TeehistorianRecordAuthLogin(int ClientId, int Level, const char *pAuthName) override;
+	void FillAntibot(CAntibotRoundData *pData) override;
+	void OnUpdatePlayerServerInfo(CJsonWriter *pJsonWriter, int ClientId) override;
+};
+
+#endif

@@ -473,6 +473,77 @@ void CPlayer::Snap(int SnappingClient)
 	}
 }
 
+void CPlayer::SnapAsWorldSpectator(int SnappingClient)
+{
+	if(SnappingClient < 0 || !Server()->ClientIngame(m_ClientId))
+		return;
+
+	int TranslatedId = m_ClientId;
+	if(!Server()->Translate(TranslatedId, SnappingClient))
+		return;
+
+	if(!Server()->IsSixup(SnappingClient))
+	{
+		CNetObj_ClientInfo ClientInfo = {};
+		StrToInts(ClientInfo.m_aName, std::size(ClientInfo.m_aName), Server()->ClientName(m_ClientId));
+		StrToInts(ClientInfo.m_aClan, std::size(ClientInfo.m_aClan), Server()->ClientClan(m_ClientId));
+		ClientInfo.m_Country = Server()->ClientCountry(m_ClientId);
+		StrToInts(ClientInfo.m_aSkin, std::size(ClientInfo.m_aSkin), m_TeeInfos.m_aSkinName);
+		ClientInfo.m_UseCustomColor = m_TeeInfos.m_UseCustomColor;
+		ClientInfo.m_ColorBody = m_TeeInfos.m_ColorBody;
+		ClientInfo.m_ColorFeet = m_TeeInfos.m_ColorFeet;
+		Server()->SnapNewItem(TranslatedId, ClientInfo);
+
+		CNetObj_PlayerInfo PlayerInfo = {};
+		PlayerInfo.m_Latency = m_Latency.m_Min;
+		PlayerInfo.m_Score = FinishTime::NOT_FINISHED_TIMESCORE;
+		PlayerInfo.m_Local = 0;
+		PlayerInfo.m_ClientId = TranslatedId;
+		PlayerInfo.m_Team = TEAM_SPECTATORS;
+		Server()->SnapNewItem(TranslatedId, PlayerInfo);
+	}
+	else
+	{
+		protocol7::CNetObj_De_ClientInfo ClientInfo = {};
+		ClientInfo.m_Local = 0;
+		ClientInfo.m_Team = TEAM_SPECTATORS;
+		StrToInts(ClientInfo.m_aName, std::size(ClientInfo.m_aName), Server()->ClientName(m_ClientId));
+		StrToInts(ClientInfo.m_aClan, std::size(ClientInfo.m_aClan), Server()->ClientClan(m_ClientId));
+		ClientInfo.m_Country = Server()->ClientCountry(m_ClientId);
+		for(int Part = 0; Part < protocol7::NUM_SKINPARTS; Part++)
+		{
+			StrToInts(ClientInfo.m_aaSkinPartNames[Part], std::size(ClientInfo.m_aaSkinPartNames[Part]), m_TeeInfos.m_aaSkinPartNames[Part]);
+			ClientInfo.m_aUseCustomColors[Part] = m_TeeInfos.m_aUseCustomColors[Part];
+			ClientInfo.m_aSkinPartColors[Part] = m_TeeInfos.m_aSkinPartColors[Part];
+		}
+		Server()->SnapNewItem(TranslatedId, ClientInfo);
+
+		protocol7::CNetObj_PlayerInfo PlayerInfo = {};
+		PlayerInfo.m_PlayerFlags = PlayerFlags_SixToSeven(m_PlayerFlags);
+		if(Server()->IsRconAuthed(m_ClientId) &&
+			(Server()->IsRconAuthed(SnappingClient) || !Server()->HasAuthHidden(m_ClientId)))
+		{
+			PlayerInfo.m_PlayerFlags |= protocol7::PLAYERFLAG_ADMIN;
+		}
+		PlayerInfo.m_Score = protocol7::FinishTime::NOT_FINISHED;
+		PlayerInfo.m_Latency = m_Latency.m_Min;
+		Server()->SnapNewItem(TranslatedId, PlayerInfo);
+	}
+
+	CNetObj_DDNetPlayer DDNetPlayer = {};
+	if(Server()->IsRconAuthed(SnappingClient) || !Server()->HasAuthHidden(m_ClientId))
+		DDNetPlayer.m_AuthLevel = Server()->GetAuthedState(m_ClientId);
+	else
+		DDNetPlayer.m_AuthLevel = AUTHED_NO;
+
+	// Cross-world players are represented as virtual spectators, independent of
+	// their pause state in the world they are actually playing in.
+	DDNetPlayer.m_Flags = m_Afk ? EXPLAYERFLAG_AFK : 0;
+	DDNetPlayer.m_FinishTimeSeconds = FinishTime::NOT_FINISHED_MILLIS;
+	DDNetPlayer.m_FinishTimeMillis = 0;
+	Server()->SnapNewItem(TranslatedId, DDNetPlayer);
+}
+
 void CPlayer::FakeSnap()
 {
 	m_SentSnaps++;

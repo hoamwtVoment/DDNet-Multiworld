@@ -8,6 +8,7 @@
 #include "player.h"
 #include "score.h"
 #include "teeinfo.h"
+#include "hoam/multiworld.h"
 
 #include <antibot/antibot_data.h>
 
@@ -85,6 +86,15 @@ CGameContext::CGameContext(bool Resetting) :
 {
 	m_Resetting = false;
 	m_pServer = nullptr;
+	m_pConfigManager = nullptr;
+	m_pConfig = nullptr;
+	m_pConsole = nullptr;
+	m_pEngine = nullptr;
+	m_pStorage = nullptr;
+	m_pAntibot = nullptr;
+	m_pMultiWorld = nullptr;
+	m_WorldId = 0;
+	m_PrimaryWorld = true;
 
 	for(auto &pPlayer : m_apPlayers)
 		pPlayer = nullptr;
@@ -108,6 +118,7 @@ CGameContext::CGameContext(bool Resetting) :
 	m_VoteCreator = -1;
 	m_VoteType = VOTE_TYPE_UNKNOWN;
 	m_VoteCloseTime = 0;
+	m_VoteGlobal = false;
 	m_VoteUpdate = false;
 	m_VotePos = 0;
 	m_aVoteDescription[0] = '\0';
@@ -181,6 +192,16 @@ void CGameContext::Clear()
 	CMutes VoteMutes = m_VoteMutes;
 	std::unique_ptr<IMap> pMap;
 	std::swap(pMap, m_pMap);
+	IServer *pServer = m_pServer;
+	IConfigManager *pConfigManager = m_pConfigManager;
+	CConfig *pConfig = m_pConfig;
+	IConsole *pConsole = m_pConsole;
+	IEngine *pEngine = m_pEngine;
+	IStorage *pStorage = m_pStorage;
+	IAntibot *pAntibot = m_pAntibot;
+	CMultiWorldGameServer *pMultiWorld = m_pMultiWorld;
+	const int WorldId = m_WorldId;
+	const bool PrimaryWorld = m_PrimaryWorld;
 
 	m_Resetting = true;
 	this->~CGameContext();
@@ -194,6 +215,51 @@ void CGameContext::Clear()
 	m_Mutes = Mutes;
 	m_VoteMutes = VoteMutes;
 	std::swap(pMap, m_pMap);
+	m_pServer = pServer;
+	m_pConfigManager = pConfigManager;
+	m_pConfig = pConfig;
+	m_pConsole = pConsole;
+	m_pEngine = pEngine;
+	m_pStorage = pStorage;
+	m_pAntibot = pAntibot;
+	m_pMultiWorld = pMultiWorld;
+	m_WorldId = WorldId;
+	m_PrimaryWorld = PrimaryWorld;
+}
+
+void CGameContext::SetMultiWorldContext(CMultiWorldGameServer *pMultiWorld, int WorldId, bool PrimaryWorld, IServer *pServer, IConfigManager *pConfigManager, IConsole *pConsole, IEngine *pEngine, IStorage *pStorage, IAntibot *pAntibot)
+{
+	m_pMultiWorld = pMultiWorld;
+	m_WorldId = WorldId;
+	m_PrimaryWorld = PrimaryWorld;
+	m_pServer = pServer;
+	m_pConfigManager = pConfigManager;
+	m_pConfig = pConfigManager->Values();
+	m_pConsole = pConsole;
+	m_pEngine = pEngine;
+	m_pStorage = pStorage;
+	m_pAntibot = pAntibot;
+}
+
+bool CGameContext::LoadWorldMap(const char *pMapName)
+{
+	char aPath[IO_MAX_PATH_LENGTH];
+	str_format(aPath, sizeof(aPath), "maps/%s.map", pMapName);
+	if(!str_valid_filename(fs_filename(aPath)))
+	{
+		return false;
+	}
+	return m_pMap->Load(pMapName, Storage(), aPath, IStorage::TYPE_ALL);
+}
+
+CGameContext *CGameContext::CommandContext(void *pUserData, int ClientId)
+{
+	CGameContext *pDefault = static_cast<CGameContext *>(pUserData);
+	if(!pDefault->MultiWorld())
+	{
+		return pDefault;
+	}
+	return pDefault->MultiWorld()->ContextForCommand(ClientId);
 }
 
 void CGameContext::TeeHistorianWrite(const void *pData, int DataSize, void *pUser)
@@ -204,7 +270,7 @@ void CGameContext::TeeHistorianWrite(const void *pData, int DataSize, void *pUse
 
 std::optional<std::vector<int>> CGameContext::ClientsForVictim(int ClientId, const char *pVictim, void *pUser)
 {
-	CGameContext *pSelf = (CGameContext *)pUser;
+	CGameContext *pSelf = CommandContext(pUser, ClientId);
 	std::vector<int> vClientIds;
 
 	if(!str_comp(pVictim, "me"))
@@ -216,7 +282,7 @@ std::optional<std::vector<int>> CGameContext::ClientsForVictim(int ClientId, con
 		const int MaxClients = pSelf->Server()->MaxClients();
 		for(int i = 0; i < MaxClients; i++)
 		{
-			if(!pSelf->Server()->ClientIngame(i))
+			if(!pSelf->Server()->ClientIngame(i) || !pSelf->m_apPlayers[i])
 				continue;
 
 			vClientIds.emplace_back(i);
@@ -232,7 +298,7 @@ std::optional<std::vector<int>> CGameContext::ClientsForVictim(int ClientId, con
 
 void CGameContext::CommandCallback(int ClientId, int FlagMask, const char *pCmd, IConsole::IResult *pResult, void *pUser)
 {
-	CGameContext *pSelf = (CGameContext *)pUser;
+	CGameContext *pSelf = CommandContext(pUser, ClientId);
 	if(pSelf->m_TeeHistorianActive)
 	{
 		pSelf->m_TeeHistorian.RecordConsoleCommand(ClientId, FlagMask, pCmd, pResult);
@@ -282,7 +348,7 @@ std::optional<int> CGameContext::FindClientIdByName(const char *pName) const
 
 	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
 	{
-		if(!Server()->ClientIngame(ClientId))
+		if(!m_apPlayers[ClientId] || !Server()->ClientIngame(ClientId))
 			continue;
 		if(str_comp(pName, Server()->ClientName(ClientId)))
 			continue;
@@ -632,19 +698,41 @@ void CGameContext::SnapPickup(const CSnapContext &Context, int SnapId, const vec
 	}
 }
 
+CPlayer *CGameContext::VotePlayer(int ClientId)
+{
+	if(!in_range(ClientId, 0, MAX_CLIENTS - 1))
+		return nullptr;
+	if(m_VoteGlobal && MultiWorld())
+		return MultiWorld()->Player(ClientId);
+	return m_apPlayers[ClientId];
+}
+
+const CPlayer *CGameContext::VotePlayer(int ClientId) const
+{
+	return const_cast<CGameContext *>(this)->VotePlayer(ClientId);
+}
+
+void CGameContext::SendVoteChat(const char *pText, int VersionFlags)
+{
+	if(m_VoteGlobal && MultiWorld())
+		MultiWorld()->SendGlobalChat(pText, VersionFlags);
+	else
+		SendChat(-1, TEAM_ALL, pText, -1, VersionFlags);
+}
+
 void CGameContext::CallVote(int ClientId, const char *pDesc, const char *pCmd, const char *pReason, const char *pChatmsg, const char *pSixupDesc)
 {
 	// check if a vote is already running
-	if(m_VoteCloseTime)
+	if(m_VoteCloseTime || (!m_VoteGlobal && MultiWorld() && MultiWorld()->GlobalVoteActive()))
 		return;
 
 	int64_t Now = Server()->Tick();
-	CPlayer *pPlayer = m_apPlayers[ClientId];
+	CPlayer *pPlayer = VotePlayer(ClientId);
 
 	if(!pPlayer)
 		return;
 
-	SendChat(-1, TEAM_ALL, pChatmsg, -1, FLAG_SIX);
+	SendVoteChat(pChatmsg, FLAG_SIX);
 	if(!pSixupDesc)
 		pSixupDesc = pDesc;
 
@@ -672,6 +760,8 @@ void CGameContext::SendChatTarget(int To, const char *pText, int VersionFlags) c
 	{
 		for(int i = 0; i < Server()->MaxClients(); i++)
 		{
+			if(!m_apPlayers[i])
+				continue;
 			if(!((Server()->IsSixup(i) && (VersionFlags & FLAG_SIXUP)) ||
 				   (!Server()->IsSixup(i) && (VersionFlags & FLAG_SIX))))
 				continue;
@@ -931,8 +1021,9 @@ void CGameContext::StartVote(const char *pDesc, const char *pCommand, const char
 {
 	// reset votes
 	m_VoteEnforce = VOTE_ENFORCE_UNKNOWN;
-	for(auto &pPlayer : m_apPlayers)
+	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
 	{
+		CPlayer *pPlayer = VotePlayer(ClientId);
 		if(pPlayer)
 		{
 			pPlayer->m_Vote = 0;
@@ -954,6 +1045,7 @@ void CGameContext::EndVote()
 {
 	m_VoteCloseTime = 0;
 	SendVoteSet(-1);
+	m_VoteGlobal = false;
 }
 
 void CGameContext::SendVoteSet(int ClientId)
@@ -1001,7 +1093,7 @@ void CGameContext::SendVoteSet(int ClientId)
 	{
 		for(int i = 0; i < Server()->MaxClients(); i++)
 		{
-			if(!m_apPlayers[i])
+			if(!VotePlayer(i))
 				continue;
 			if(!Server()->IsSixup(i))
 				Server()->SendPackMsg(&Msg6, MSGFLAG_VITAL, i);
@@ -1023,12 +1115,13 @@ void CGameContext::SendVoteStatus(int ClientId, int Total, int Yes, int No)
 	if(ClientId == -1)
 	{
 		for(int i = 0; i < MAX_CLIENTS; ++i)
-			if(Server()->ClientIngame(i))
+			if(VotePlayer(i) && Server()->ClientIngame(i))
 				SendVoteStatus(i, Total, Yes, No);
 		return;
 	}
 
-	if(Total > VANILLA_MAX_CLIENTS && m_apPlayers[ClientId] && m_apPlayers[ClientId]->GetClientVersion() <= VERSION_DDRACE)
+	const CPlayer *pPlayer = VotePlayer(ClientId);
+	if(Total > VANILLA_MAX_CLIENTS && pPlayer && pPlayer->GetClientVersion() <= VERSION_DDRACE)
 	{
 		Yes = (Yes * VANILLA_MAX_CLIENTS) / (float)Total;
 		No = (No * VANILLA_MAX_CLIENTS) / (float)Total;
@@ -1047,7 +1140,8 @@ void CGameContext::SendVoteStatus(int ClientId, int Total, int Yes, int No)
 void CGameContext::AbortVoteKickOnDisconnect(int ClientId)
 {
 	if(m_VoteCloseTime && ((str_startswith(m_aVoteCommand, "kick ") && str_toint(&m_aVoteCommand[5]) == ClientId) ||
-				      (str_startswith(m_aVoteCommand, "set_team ") && str_toint(&m_aVoteCommand[9]) == ClientId)))
+				      (str_startswith(m_aVoteCommand, "set_team ") && str_toint(&m_aVoteCommand[9]) == ClientId) ||
+				      (str_startswith(m_aVoteCommand, "world_spectateplayer ") && str_toint(&m_aVoteCommand[str_length("world_spectateplayer ")]) == ClientId)))
 		m_VoteEnforce = VOTE_ENFORCE_ABORT;
 }
 
@@ -1196,7 +1290,7 @@ void CGameContext::OnTick()
 		// abort the kick-vote on player-leave
 		if(m_VoteEnforce == VOTE_ENFORCE_ABORT)
 		{
-			SendChat(-1, TEAM_ALL, "Vote aborted");
+			SendVoteChat("Vote aborted");
 			EndVote();
 		}
 		else if(m_VoteEnforce == VOTE_ENFORCE_CANCEL)
@@ -1210,7 +1304,7 @@ void CGameContext::OnTick()
 			{
 				str_format(aBuf, sizeof(aBuf), "'%s' canceled their vote", Server()->ClientName(m_VoteCreator));
 			}
-			SendChat(-1, TEAM_ALL, aBuf);
+			SendVoteChat(aBuf);
 			EndVote();
 		}
 		else
@@ -1225,7 +1319,7 @@ void CGameContext::OnTick()
 				bool SinglePlayer = true;
 				for(int i = 0; i < MAX_CLIENTS; i++)
 				{
-					if(m_apPlayers[i])
+					if(VotePlayer(i))
 					{
 						apAddresses[i] = Server()->ClientAddr(i);
 						if(!pFirstAddress)
@@ -1244,19 +1338,21 @@ void CGameContext::OnTick()
 				int64_t Now = Server()->Tick();
 				for(int i = 0; i < MAX_CLIENTS; i++)
 				{
-					if(!m_apPlayers[i] || aVoteChecked[i])
+					CPlayer *pVotePlayer = VotePlayer(i);
+					if(!pVotePlayer || aVoteChecked[i])
 						continue;
 
-					if((IsKickVote() || IsSpecVote()) && (m_apPlayers[i]->GetTeam() == TEAM_SPECTATORS ||
-										     (GetPlayerChar(m_VoteCreator) && GetPlayerChar(i) &&
-											     GetPlayerChar(m_VoteCreator)->Team() != GetPlayerChar(i)->Team())))
+					CPlayer *pVoteCreator = VotePlayer(m_VoteCreator);
+					if((IsKickVote() || IsSpecVote()) && (pVotePlayer->GetTeam() == TEAM_SPECTATORS ||
+										     (!m_VoteGlobal && pVoteCreator && pVoteCreator->GetCharacter() && pVotePlayer->GetCharacter() &&
+											     pVoteCreator->GetCharacter()->Team() != pVotePlayer->GetCharacter()->Team())))
 						continue;
 
-					if(m_apPlayers[i]->IsAfk() && i != m_VoteCreator)
+					if(pVotePlayer->IsAfk() && i != m_VoteCreator)
 						continue;
 
 					// can't vote in kick and spec votes in the beginning after joining
-					if((IsKickVote() || IsSpecVote()) && Now < m_apPlayers[i]->m_FirstVoteTick)
+					if((IsKickVote() || IsSpecVote()) && Now < pVotePlayer->m_FirstVoteTick)
 						continue;
 
 					// connecting clients with spoofed ips can clog slots without being ingame
@@ -1267,21 +1363,22 @@ void CGameContext::OnTick()
 					if(g_Config.m_SvDnsblVote && !m_pServer->DnsblWhite(i) && !SinglePlayer)
 						continue;
 
-					int CurVote = m_apPlayers[i]->m_Vote;
-					int CurVotePos = m_apPlayers[i]->m_VotePos;
+					int CurVote = pVotePlayer->m_Vote;
+					int CurVotePos = pVotePlayer->m_VotePos;
 
 					// only allow IPs to vote once, but keep veto ability
 					// check for more players with the same ip (only use the vote of the one who voted first)
 					for(int j = i + 1; j < MAX_CLIENTS; j++)
 					{
-						if(!m_apPlayers[j] || aVoteChecked[j] || net_addr_comp_noport(apAddresses[j], apAddresses[i]) != 0)
+						CPlayer *pOtherVotePlayer = VotePlayer(j);
+						if(!pOtherVotePlayer || aVoteChecked[j] || net_addr_comp_noport(apAddresses[j], apAddresses[i]) != 0)
 							continue;
 
 						// count the latest vote by this ip
-						if(CurVotePos < m_apPlayers[j]->m_VotePos)
+						if(CurVotePos < pOtherVotePlayer->m_VotePos)
 						{
-							CurVote = m_apPlayers[j]->m_Vote;
-							CurVotePos = m_apPlayers[j]->m_VotePos;
+							CurVote = pOtherVotePlayer->m_Vote;
+							CurVotePos = pOtherVotePlayer->m_VotePos;
 						}
 
 						aVoteChecked[j] = true;
@@ -1299,14 +1396,15 @@ void CGameContext::OnTick()
 						// look through all players with same IP again, including the current player
 						for(int j = i; j < MAX_CLIENTS; j++)
 						{
+							CPlayer *pOtherVotePlayer = VotePlayer(j);
 							// no need to check ip address of current player
-							if(i != j && (!m_apPlayers[j] || net_addr_comp_noport(apAddresses[j], apAddresses[i]) != 0))
+							if(i != j && (!pOtherVotePlayer || net_addr_comp_noport(apAddresses[j], apAddresses[i]) != 0))
 								continue;
 
-							if(m_apPlayers[j] && !m_apPlayers[j]->IsAfk() && m_apPlayers[j]->GetTeam() != TEAM_SPECTATORS &&
-								((Server()->Tick() - m_apPlayers[j]->m_JoinTick) / (Server()->TickSpeed() * 60) > g_Config.m_SvVoteVetoTime ||
-									(m_apPlayers[j]->GetCharacter() && m_apPlayers[j]->GetCharacter()->m_DDRaceState == ERaceState::STARTED &&
-										(Server()->Tick() - m_apPlayers[j]->GetCharacter()->m_StartTime) / (Server()->TickSpeed() * 60) > g_Config.m_SvVoteVetoTime)))
+							if(pOtherVotePlayer && !pOtherVotePlayer->IsAfk() && pOtherVotePlayer->GetTeam() != TEAM_SPECTATORS &&
+								((Server()->Tick() - pOtherVotePlayer->m_JoinTick) / (Server()->TickSpeed() * 60) > g_Config.m_SvVoteVetoTime ||
+									(pOtherVotePlayer->GetCharacter() && pOtherVotePlayer->GetCharacter()->m_DDRaceState == ERaceState::STARTED &&
+										(Server()->Tick() - pOtherVotePlayer->GetCharacter()->m_StartTime) / (Server()->TickSpeed() * 60) > g_Config.m_SvVoteVetoTime)))
 							{
 								if(CurVote == 0)
 									Veto = true;
@@ -1343,35 +1441,35 @@ void CGameContext::OnTick()
 				Server()->SetRconCid(IServer::RCON_CID_VOTE);
 				Console()->ExecuteLine(m_aVoteCommand, IConsole::CLIENT_ID_UNSPECIFIED);
 				Server()->SetRconCid(IServer::RCON_CID_SERV);
-				EndVote();
-				SendChat(-1, TEAM_ALL, "Vote passed", -1, FLAG_SIX);
+				SendVoteChat("Vote passed", FLAG_SIX);
 
-				if(m_VoteCreator != -1 && m_apPlayers[m_VoteCreator] && !IsKickVote() && !IsSpecVote())
-					m_apPlayers[m_VoteCreator]->m_LastVoteCall = 0;
+				if(m_VoteCreator != -1 && VotePlayer(m_VoteCreator) && !IsKickVote() && !IsSpecVote())
+					VotePlayer(m_VoteCreator)->m_LastVoteCall = 0;
+				EndVote();
 			}
 			else if(m_VoteEnforce == VOTE_ENFORCE_YES_ADMIN)
 			{
 				Server()->SetRconCid(IServer::RCON_CID_VOTE);
 				Console()->ExecuteLine(m_aVoteCommand, IConsole::CLIENT_ID_UNSPECIFIED);
 				Server()->SetRconCid(IServer::RCON_CID_SERV);
-				EndVote();
-				SendChat(-1, TEAM_ALL, "Vote passed enforced by authorized player", -1, FLAG_SIX);
+				SendVoteChat("Vote passed enforced by authorized player", FLAG_SIX);
 
-				if(m_VoteCreator != -1 && m_apPlayers[m_VoteCreator])
-					m_apPlayers[m_VoteCreator]->m_LastVoteCall = 0;
+				if(m_VoteCreator != -1 && VotePlayer(m_VoteCreator))
+					VotePlayer(m_VoteCreator)->m_LastVoteCall = 0;
+				EndVote();
 			}
 			else if(m_VoteEnforce == VOTE_ENFORCE_NO_ADMIN)
 			{
+				SendVoteChat("Vote failed enforced by authorized player", FLAG_SIX);
 				EndVote();
-				SendChat(-1, TEAM_ALL, "Vote failed enforced by authorized player", -1, FLAG_SIX);
 			}
 			else if(m_VoteEnforce == VOTE_ENFORCE_NO || (time_get() > m_VoteCloseTime && g_Config.m_SvVoteMajority))
 			{
-				EndVote();
 				if(VetoStop || (m_VoteWillPass && Veto))
-					SendChat(-1, TEAM_ALL, "Vote failed because of veto. Find an empty server instead", -1, FLAG_SIX);
+					SendVoteChat("Vote failed because of veto. Find an empty server instead", FLAG_SIX);
 				else
-					SendChat(-1, TEAM_ALL, "Vote failed", -1, FLAG_SIX);
+					SendVoteChat("Vote failed", FLAG_SIX);
+				EndVote();
 			}
 			else if(m_VoteUpdate)
 			{
@@ -1420,7 +1518,12 @@ void CGameContext::OnTick()
 			if(m_SqlRandomMapResult->m_ClientId != -1 && m_apPlayers[m_SqlRandomMapResult->m_ClientId] && m_SqlRandomMapResult->m_aMessage[0] != '\0')
 				SendChat(-1, TEAM_ALL, m_SqlRandomMapResult->m_aMessage);
 			if(m_SqlRandomMapResult->m_aMap[0] != '\0')
-				Server()->ChangeMap(m_SqlRandomMapResult->m_aMap);
+			{
+				if(MultiWorld())
+					MultiWorld()->RequestWorldMapChange(WorldId(), m_SqlRandomMapResult->m_aMap);
+				else
+					Server()->ChangeMap(m_SqlRandomMapResult->m_aMap);
+			}
 			else
 				m_LastMapVote = 0;
 		}
@@ -1590,10 +1693,12 @@ void CGameContext::ProgressVoteOptions(int ClientId)
 	if(pPl->m_SendVoteIndex == -1)
 		return; // we didn't start sending options yet
 
-	if(pPl->m_SendVoteIndex > m_NumVoteOptions)
+	const int NumWorldOptions = MultiWorld() && g_Config.m_SvWorldVoteMenu ? MultiWorld()->WorldCount() : 0;
+	const int NumTotalOptions = NumWorldOptions + m_NumVoteOptions;
+	if(pPl->m_SendVoteIndex > NumTotalOptions)
 		return; // shouldn't happen / fail silently
 
-	int VotesLeft = m_NumVoteOptions - pPl->m_SendVoteIndex;
+	int VotesLeft = NumTotalOptions - pPl->m_SendVoteIndex;
 	int NumVotesToSend = std::min(g_Config.m_SvSendVotesPerTick, VotesLeft);
 
 	if(!VotesLeft)
@@ -1622,33 +1727,49 @@ void CGameContext::ProgressVoteOptions(int ClientId)
 	OptionMsg.m_pDescription13 = "";
 	OptionMsg.m_pDescription14 = "";
 
-	// get current vote option by index
-	const CVoteOptionServer *pCurrent = GetVoteOption(pPl->m_SendVoteIndex);
+	char aaWorldDescriptions[15][VOTE_DESC_LENGTH] = {{0}};
+	const char *apDescriptions[15] = {nullptr};
 
-	while(CurIndex < NumVotesToSend && pCurrent != nullptr)
+	while(CurIndex < NumVotesToSend)
 	{
+		const int OptionIndex = pPl->m_SendVoteIndex + CurIndex;
+		if(OptionIndex < NumWorldOptions)
+		{
+			if(!MultiWorld()->FormatWorldVoteDescription(OptionIndex, aaWorldDescriptions[CurIndex], sizeof(aaWorldDescriptions[CurIndex])))
+				break;
+			apDescriptions[CurIndex] = aaWorldDescriptions[CurIndex];
+		}
+		else
+		{
+			const CVoteOptionServer *pCurrent = GetVoteOption(OptionIndex - NumWorldOptions);
+			if(!pCurrent)
+				break;
+			apDescriptions[CurIndex] = pCurrent->m_aDescription;
+		}
+
 		switch(CurIndex)
 		{
-		case 0: OptionMsg.m_pDescription0 = pCurrent->m_aDescription; break;
-		case 1: OptionMsg.m_pDescription1 = pCurrent->m_aDescription; break;
-		case 2: OptionMsg.m_pDescription2 = pCurrent->m_aDescription; break;
-		case 3: OptionMsg.m_pDescription3 = pCurrent->m_aDescription; break;
-		case 4: OptionMsg.m_pDescription4 = pCurrent->m_aDescription; break;
-		case 5: OptionMsg.m_pDescription5 = pCurrent->m_aDescription; break;
-		case 6: OptionMsg.m_pDescription6 = pCurrent->m_aDescription; break;
-		case 7: OptionMsg.m_pDescription7 = pCurrent->m_aDescription; break;
-		case 8: OptionMsg.m_pDescription8 = pCurrent->m_aDescription; break;
-		case 9: OptionMsg.m_pDescription9 = pCurrent->m_aDescription; break;
-		case 10: OptionMsg.m_pDescription10 = pCurrent->m_aDescription; break;
-		case 11: OptionMsg.m_pDescription11 = pCurrent->m_aDescription; break;
-		case 12: OptionMsg.m_pDescription12 = pCurrent->m_aDescription; break;
-		case 13: OptionMsg.m_pDescription13 = pCurrent->m_aDescription; break;
-		case 14: OptionMsg.m_pDescription14 = pCurrent->m_aDescription; break;
+		case 0: OptionMsg.m_pDescription0 = apDescriptions[CurIndex]; break;
+		case 1: OptionMsg.m_pDescription1 = apDescriptions[CurIndex]; break;
+		case 2: OptionMsg.m_pDescription2 = apDescriptions[CurIndex]; break;
+		case 3: OptionMsg.m_pDescription3 = apDescriptions[CurIndex]; break;
+		case 4: OptionMsg.m_pDescription4 = apDescriptions[CurIndex]; break;
+		case 5: OptionMsg.m_pDescription5 = apDescriptions[CurIndex]; break;
+		case 6: OptionMsg.m_pDescription6 = apDescriptions[CurIndex]; break;
+		case 7: OptionMsg.m_pDescription7 = apDescriptions[CurIndex]; break;
+		case 8: OptionMsg.m_pDescription8 = apDescriptions[CurIndex]; break;
+		case 9: OptionMsg.m_pDescription9 = apDescriptions[CurIndex]; break;
+		case 10: OptionMsg.m_pDescription10 = apDescriptions[CurIndex]; break;
+		case 11: OptionMsg.m_pDescription11 = apDescriptions[CurIndex]; break;
+		case 12: OptionMsg.m_pDescription12 = apDescriptions[CurIndex]; break;
+		case 13: OptionMsg.m_pDescription13 = apDescriptions[CurIndex]; break;
+		case 14: OptionMsg.m_pDescription14 = apDescriptions[CurIndex]; break;
 		}
 
 		CurIndex++;
-		pCurrent = pCurrent->m_pNext;
 	}
+	if(CurIndex == 0)
+		return;
 
 	// send msg
 	if(pPl->m_SendVoteIndex == 0)
@@ -1657,12 +1778,12 @@ void CGameContext::ProgressVoteOptions(int ClientId)
 		Server()->SendPackMsg(&StartMsg, MSGFLAG_VITAL, ClientId);
 	}
 
-	OptionMsg.m_NumOptions = NumVotesToSend;
+	OptionMsg.m_NumOptions = CurIndex;
 	Server()->SendPackMsg(&OptionMsg, MSGFLAG_VITAL, ClientId);
 
-	pPl->m_SendVoteIndex += NumVotesToSend;
+	pPl->m_SendVoteIndex += CurIndex;
 
-	if(pPl->m_SendVoteIndex == m_NumVoteOptions)
+	if(pPl->m_SendVoteIndex == NumTotalOptions)
 	{
 		CNetMsg_Sv_VoteOptionGroupEnd EndMsg;
 		Server()->SendPackMsg(&EndMsg, MSGFLAG_VITAL, ClientId);
@@ -2412,10 +2533,34 @@ void CGameContext::OnSayNetMessage(const CNetMsg_Cl_Say *pMsg, int ClientId, con
 
 void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int ClientId)
 {
+	if(MultiWorld() && g_Config.m_SvWorldVoteMenu && str_comp_nocase(pMsg->m_pType, "option") == 0)
+	{
+		int WorldId = 0;
+		if(MultiWorld()->ParseWorldVoteDescription(pMsg->m_pValue, &WorldId))
+		{
+			MultiWorld()->MovePlayer(ClientId, WorldId, true);
+			return;
+		}
+	}
+
+	const bool ManagementVote = str_comp_nocase(pMsg->m_pType, "kick") == 0 || str_comp_nocase(pMsg->m_pType, "spectate") == 0;
+	if(MultiWorld() && ManagementVote && !m_VoteGlobal)
+	{
+		MultiWorld()->CallGlobalManagementVote(pMsg, ClientId);
+		return;
+	}
+	if(MultiWorld() && MultiWorld()->GlobalVoteActive() && !m_VoteGlobal)
+	{
+		SendChatTarget(ClientId, "Wait for the global vote to end before calling a new vote.");
+		return;
+	}
 	if(RateLimitPlayerVote(ClientId) || m_VoteCloseTime)
 		return;
 
-	m_apPlayers[ClientId]->UpdatePlaytime();
+	CPlayer *pVoteCaller = VotePlayer(ClientId);
+	if(!pVoteCaller)
+		return;
+	pVoteCaller->UpdatePlaytime();
 
 	m_VoteType = VOTE_TYPE_UNKNOWN;
 	char aChatmsg[512] = {0};
@@ -2504,21 +2649,21 @@ void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int Cli
 			SendChatTarget(ClientId, "Server does not allow voting to kick players");
 			return;
 		}
-		if(!Server()->IsRconAuthed(ClientId) && time_get() < m_apPlayers[ClientId]->m_LastKickVote + (time_freq() * g_Config.m_SvVoteKickDelay))
+		if(!Server()->IsRconAuthed(ClientId) && time_get() < pVoteCaller->m_LastKickVote + (time_freq() * g_Config.m_SvVoteKickDelay))
 		{
 			str_format(aChatmsg, sizeof(aChatmsg), "There's a %d second wait time between kick votes for each player please wait %d second(s)",
 				g_Config.m_SvVoteKickDelay,
-				(int)((m_apPlayers[ClientId]->m_LastKickVote + g_Config.m_SvVoteKickDelay * time_freq() - time_get()) / time_freq()));
+				(int)((pVoteCaller->m_LastKickVote + g_Config.m_SvVoteKickDelay * time_freq() - time_get()) / time_freq()));
 			SendChatTarget(ClientId, aChatmsg);
 			return;
 		}
 
-		if(g_Config.m_SvVoteKickMin && !GetDDRaceTeam(ClientId))
+		if(g_Config.m_SvVoteKickMin && (m_VoteGlobal || !GetDDRaceTeam(ClientId)))
 		{
-			const NETADDR *apAddresses[MAX_CLIENTS];
+			const NETADDR *apAddresses[MAX_CLIENTS] = {nullptr};
 			for(int i = 0; i < MAX_CLIENTS; i++)
 			{
-				if(m_apPlayers[i])
+				if(VotePlayer(i))
 				{
 					apAddresses[i] = Server()->ClientAddr(i);
 				}
@@ -2526,12 +2671,14 @@ void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int Cli
 			int NumPlayers = 0;
 			for(int i = 0; i < MAX_CLIENTS; ++i)
 			{
-				if(m_apPlayers[i] && m_apPlayers[i]->GetTeam() != TEAM_SPECTATORS && !GetDDRaceTeam(i))
+				CPlayer *pPlayer = VotePlayer(i);
+				if(pPlayer && pPlayer->GetTeam() != TEAM_SPECTATORS && (m_VoteGlobal || !GetDDRaceTeam(i)))
 				{
 					NumPlayers++;
 					for(int j = 0; j < i; j++)
 					{
-						if(m_apPlayers[j] && m_apPlayers[j]->GetTeam() != TEAM_SPECTATORS && !GetDDRaceTeam(j))
+						CPlayer *pOther = VotePlayer(j);
+						if(pOther && pOther->GetTeam() != TEAM_SPECTATORS && (m_VoteGlobal || !GetDDRaceTeam(j)))
 						{
 							if(!net_addr_comp_noport(apAddresses[i], apAddresses[j]))
 							{
@@ -2553,7 +2700,14 @@ void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int Cli
 
 		int KickId = str_toint(pMsg->m_pValue);
 
-		if(KickId < 0 || KickId >= MAX_CLIENTS || !m_apPlayers[KickId])
+		if(KickId < 0 || KickId >= MAX_CLIENTS)
+		{
+			SendChatTarget(ClientId, "Invalid client id to kick");
+			return;
+		}
+		if(!Server()->ReverseTranslate(KickId, ClientId))
+			return;
+		if(!VotePlayer(KickId))
 		{
 			SendChatTarget(ClientId, "Invalid client id to kick");
 			return;
@@ -2561,10 +2715,6 @@ void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int Cli
 		if(KickId == ClientId)
 		{
 			SendChatTarget(ClientId, "You can't kick yourself");
-			return;
-		}
-		if(!Server()->ReverseTranslate(KickId, ClientId))
-		{
 			return;
 		}
 		int Authed = Server()->GetAuthedState(ClientId);
@@ -2578,14 +2728,15 @@ void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int Cli
 			return;
 		}
 
-		// Don't allow kicking if a player has no character
-		if(!GetPlayerChar(ClientId) || !GetPlayerChar(KickId))
+		// Local management votes retain DDRace team restrictions. Global votes
+		// intentionally operate across isolated worlds.
+		if(!m_VoteGlobal && (!GetPlayerChar(ClientId) || !GetPlayerChar(KickId)))
 		{
 			SendChatTarget(ClientId, "You can kick only your team member");
 			return;
 		}
 
-		if(GetDDRaceTeam(ClientId) != GetDDRaceTeam(KickId))
+		if(!m_VoteGlobal && GetDDRaceTeam(ClientId) != GetDDRaceTeam(KickId))
 		{
 			if(!g_Config.m_SvVoteKickMuteTime)
 			{
@@ -2600,7 +2751,7 @@ void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int Cli
 				return;
 			}
 		}
-		else
+		else if(!m_VoteGlobal)
 		{
 			str_format(aChatmsg, sizeof(aChatmsg), "'%s' called for vote to kick '%s' (%s)", Server()->ClientName(ClientId), Server()->ClientName(KickId), aReason);
 			str_format(aSixupDesc, sizeof(aSixupDesc), "%2d: %s", KickId, Server()->ClientName(KickId));
@@ -2623,7 +2774,22 @@ void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int Cli
 				str_format(aDesc, sizeof(aDesc), "Move '%s' to team 0", Server()->ClientName(KickId));
 			}
 		}
-		m_apPlayers[ClientId]->m_LastKickVote = time_get();
+		else
+		{
+			str_format(aChatmsg, sizeof(aChatmsg), "'%s' called for a global vote to kick '%s' (%s)", Server()->ClientName(ClientId), Server()->ClientName(KickId), aReason);
+			str_format(aSixupDesc, sizeof(aSixupDesc), "%2d: %s", KickId, Server()->ClientName(KickId));
+			if(!g_Config.m_SvVoteKickBantime)
+			{
+				str_format(aCmd, sizeof(aCmd), "kick %d Kicked by global vote", KickId);
+				str_format(aDesc, sizeof(aDesc), "Kick '%s'", Server()->ClientName(KickId));
+			}
+			else
+			{
+				str_format(aCmd, sizeof(aCmd), "ban %s %d Banned by global vote", Server()->ClientAddrString(KickId, false), g_Config.m_SvVoteKickBantime);
+				str_format(aDesc, sizeof(aDesc), "Ban '%s'", Server()->ClientName(KickId));
+			}
+		}
+		pVoteCaller->m_LastKickVote = time_get();
 		m_VoteType = VOTE_TYPE_KICK;
 		m_VoteVictim = KickId;
 	}
@@ -2637,7 +2803,14 @@ void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int Cli
 
 		int SpectateId = str_toint(pMsg->m_pValue);
 
-		if(SpectateId < 0 || SpectateId >= MAX_CLIENTS || !m_apPlayers[SpectateId] || m_apPlayers[SpectateId]->GetTeam() == TEAM_SPECTATORS)
+		if(SpectateId < 0 || SpectateId >= MAX_CLIENTS)
+		{
+			SendChatTarget(ClientId, "Invalid client id to move to spectators");
+			return;
+		}
+		if(!Server()->ReverseTranslate(SpectateId, ClientId))
+			return;
+		if(!VotePlayer(SpectateId) || VotePlayer(SpectateId)->GetTeam() == TEAM_SPECTATORS)
 		{
 			SendChatTarget(ClientId, "Invalid client id to move to spectators");
 			return;
@@ -2657,19 +2830,20 @@ void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int Cli
 			SendChatTarget(SpectateId, aBufSpectate);
 			return;
 		}
-		if(!Server()->ReverseTranslate(SpectateId, ClientId))
-		{
-			return;
-		}
-
-		if(!GetPlayerChar(ClientId) || !GetPlayerChar(SpectateId) || GetDDRaceTeam(ClientId) != GetDDRaceTeam(SpectateId))
+		if(!m_VoteGlobal && (!GetPlayerChar(ClientId) || !GetPlayerChar(SpectateId) || GetDDRaceTeam(ClientId) != GetDDRaceTeam(SpectateId)))
 		{
 			SendChatTarget(ClientId, "You can only move your team member to spectators");
 			return;
 		}
 
 		str_format(aSixupDesc, sizeof(aSixupDesc), "%2d: %s", SpectateId, Server()->ClientName(SpectateId));
-		if(g_Config.m_SvPauseable && g_Config.m_SvVotePause)
+		if(m_VoteGlobal)
+		{
+			str_format(aChatmsg, sizeof(aChatmsg), "'%s' called for a global vote to move '%s' to spectators (%s)", Server()->ClientName(ClientId), Server()->ClientName(SpectateId), aReason);
+			str_format(aDesc, sizeof(aDesc), "Move '%s' to spectators", Server()->ClientName(SpectateId));
+			str_format(aCmd, sizeof(aCmd), "world_spectateplayer %d %d", SpectateId, g_Config.m_SvVoteSpectateRejoindelay);
+		}
+		else if(g_Config.m_SvPauseable && g_Config.m_SvVotePause)
 		{
 			str_format(aChatmsg, sizeof(aChatmsg), "'%s' called for vote to pause '%s' for %d seconds (%s)", Server()->ClientName(ClientId), Server()->ClientName(SpectateId), g_Config.m_SvVotePauseTime, aReason);
 			str_format(aDesc, sizeof(aDesc), "Pause '%s' (%ds)", Server()->ClientName(SpectateId), g_Config.m_SvVotePauseTime);
@@ -2691,10 +2865,17 @@ void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int Cli
 
 void CGameContext::OnVoteNetMessage(const CNetMsg_Cl_Vote *pMsg, int ClientId)
 {
+	if(MultiWorld() && MultiWorld()->GlobalVoteActive() && !m_VoteGlobal)
+	{
+		MultiWorld()->CastGlobalVote(pMsg, ClientId);
+		return;
+	}
 	if(!m_VoteCloseTime)
 		return;
 
-	CPlayer *pPlayer = m_apPlayers[ClientId];
+	CPlayer *pPlayer = VotePlayer(ClientId);
+	if(!pPlayer)
+		return;
 
 	if(g_Config.m_SvSpamprotection && pPlayer->m_LastVoteTry && pPlayer->m_LastVoteTry + Server()->TickSpeed() * 3 > Server()->Tick())
 		return;
@@ -2919,7 +3100,7 @@ void CGameContext::OnChangeInfoNetMessage(const CNetMsg_Cl_ChangeInfo *pMsg, int
 
 		for(int i = 0; i < Server()->MaxClients(); i++)
 		{
-			if(i != ClientId)
+			if(i != ClientId && m_apPlayers[i])
 			{
 				Server()->SendPackMsg(&Drop, MSGFLAG_VITAL | MSGFLAG_NORECORD, i);
 				Server()->SendPackMsg(&Info, MSGFLAG_VITAL | MSGFLAG_NORECORD, i);
@@ -2930,6 +3111,8 @@ void CGameContext::OnChangeInfoNetMessage(const CNetMsg_Cl_ChangeInfo *pMsg, int
 	{
 		SendSkinChange7(ClientId);
 	}
+	if(MultiWorld())
+		MultiWorld()->RefreshSixupRemoteClientInfo(ClientId);
 
 	Server()->ExpireServerInfo();
 }
@@ -3105,7 +3288,7 @@ void CGameContext::OnStartInfoNetMessage(const CNetMsg_Cl_StartInfo *pMsg, int C
 
 void CGameContext::ConTuneParam(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	const char *pParamName = pResult->GetString(0);
 
 	char aBuf[256];
@@ -3139,7 +3322,7 @@ void CGameContext::ConTuneParam(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConToggleTuneParam(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	const char *pParamName = pResult->GetString(0);
 	float OldValue;
 
@@ -3163,7 +3346,7 @@ void CGameContext::ConToggleTuneParam(IConsole::IResult *pResult, void *pUserDat
 
 void CGameContext::ConTuneReset(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pResult->NumArguments())
 	{
 		const char *pParamName = pResult->GetString(0);
@@ -3190,7 +3373,7 @@ void CGameContext::ConTuneReset(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConTunes(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	char aBuf[256];
 	for(int i = 0; i < CTuningParams::Num(); i++)
 	{
@@ -3203,7 +3386,7 @@ void CGameContext::ConTunes(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConTuneZone(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	int List = pResult->GetInteger(0);
 	const char *pParamName = pResult->GetString(1);
 	float NewValue = pResult->GetFloat(2);
@@ -3226,7 +3409,7 @@ void CGameContext::ConTuneZone(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConTuneDumpZone(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	int List = pResult->GetInteger(0);
 	char aBuf[256];
 	if(List >= 0 && List < TuneZone::NUM)
@@ -3243,7 +3426,7 @@ void CGameContext::ConTuneDumpZone(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConTuneResetZone(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pResult->NumArguments())
 	{
 		int List = pResult->GetInteger(0);
@@ -3269,7 +3452,7 @@ void CGameContext::ConTuneResetZone(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConTuneSetZoneMsgEnter(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pResult->NumArguments())
 	{
 		int List = pResult->GetInteger(0);
@@ -3282,7 +3465,7 @@ void CGameContext::ConTuneSetZoneMsgEnter(IConsole::IResult *pResult, void *pUse
 
 void CGameContext::ConTuneSetZoneMsgLeave(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pResult->NumArguments())
 	{
 		int List = pResult->GetInteger(0);
@@ -3295,7 +3478,7 @@ void CGameContext::ConTuneSetZoneMsgLeave(IConsole::IResult *pResult, void *pUse
 
 void CGameContext::ConMapbug(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	if(pSelf->m_pController)
 	{
@@ -3321,7 +3504,7 @@ void CGameContext::ConMapbug(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConSwitchOpen(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	int Switch = pResult->GetInteger(0);
 
 	if(in_range(Switch, (int)pSelf->Switchers().size() - 1))
@@ -3335,20 +3518,23 @@ void CGameContext::ConSwitchOpen(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConPause(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	pSelf->m_pController->SetGamePaused(!pSelf->m_pController->IsGamePaused());
 }
 
 void CGameContext::ConChangeMap(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
-	pSelf->m_pController->ChangeMap(pResult->GetString(0));
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
+	if(pSelf->MultiWorld())
+		pSelf->MultiWorld()->RequestWorldMapChange(pSelf->WorldId(), pResult->GetString(0));
+	else
+		pSelf->m_pController->ChangeMap(pResult->GetString(0));
 }
 
 void CGameContext::ConRandomMap(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	const int ClientId = pResult->m_ClientId == -1 ? pSelf->m_VoteCreator : pResult->m_ClientId;
 	int MinStars = pResult->NumArguments() > 0 ? pResult->GetInteger(0) : -1;
@@ -3362,7 +3548,7 @@ void CGameContext::ConRandomMap(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConRandomUnfinishedMap(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	const int ClientId = pResult->m_ClientId == -1 ? pSelf->m_VoteCreator : pResult->m_ClientId;
 	int MinStars = pResult->NumArguments() > 0 ? pResult->GetInteger(0) : -1;
@@ -3376,7 +3562,7 @@ void CGameContext::ConRandomUnfinishedMap(IConsole::IResult *pResult, void *pUse
 
 void CGameContext::ConRestart(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	if(pResult->NumArguments())
 		pSelf->m_pController->DoWarmup(pResult->GetInteger(0));
 	else
@@ -3403,7 +3589,7 @@ static void UnescapeNewlines(char *pBuf)
 
 void CGameContext::ConServerAlert(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	char aBuf[1024];
 	str_copy(aBuf, pResult->GetString(0));
@@ -3414,7 +3600,7 @@ void CGameContext::ConServerAlert(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConModAlert(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	const int Victim = pResult->GetVictim();
 	if(!CheckClientId(Victim) || !pSelf->m_apPlayers[Victim])
@@ -3432,7 +3618,7 @@ void CGameContext::ConModAlert(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConBroadcast(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	char aBuf[1024];
 	str_copy(aBuf, pResult->GetString(0));
@@ -3443,13 +3629,13 @@ void CGameContext::ConBroadcast(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConSay(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	pSelf->SendChat(-1, TEAM_ALL, pResult->GetString(0));
 }
 
 void CGameContext::ConSetTeam(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	int Team = pResult->GetInteger(1);
 	if(!pSelf->m_pController->IsValidTeam(Team))
 	{
@@ -3475,7 +3661,7 @@ void CGameContext::ConSetTeam(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConSetTeamAll(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	int Team = pResult->GetInteger(0);
 	if(!pSelf->m_pController->IsValidTeam(Team))
 	{
@@ -3494,7 +3680,7 @@ void CGameContext::ConSetTeamAll(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConHotReload(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	for(int i = 0; i < MAX_CLIENTS; i++)
 	{
 		if(!pSelf->GetPlayerChar(i))
@@ -3522,7 +3708,7 @@ void CGameContext::ConHotReload(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConAddVote(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	const char *pDescription = pResult->GetString(0);
 	const char *pCommand = pResult->GetString(1);
 
@@ -3552,6 +3738,11 @@ void CGameContext::AddVote(const char *pDescription, const char *pCommand)
 		char aBuf[256];
 		str_format(aBuf, sizeof(aBuf), "skipped invalid option '%s'", pDescription);
 		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "server", aBuf);
+		return;
+	}
+	if(str_startswith(pDescription, "[WORLD "))
+	{
+		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "server", "vote option prefix '[WORLD ' is reserved for the world menu");
 		return;
 	}
 
@@ -3588,7 +3779,7 @@ void CGameContext::AddVote(const char *pDescription, const char *pCommand)
 
 void CGameContext::ConRemoveVote(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	const char *pDescription = pResult->GetString(0);
 
 	// check for valid option
@@ -3610,7 +3801,11 @@ void CGameContext::ConRemoveVote(IConsole::IResult *pResult, void *pUserData)
 	// start reloading vote option list
 	// clear vote options
 	CNetMsg_Sv_VoteClearOptions VoteClearOptionsMsg;
-	pSelf->Server()->SendPackMsg(&VoteClearOptionsMsg, MSGFLAG_VITAL, -1);
+	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
+	{
+		if(pSelf->m_apPlayers[ClientId])
+			pSelf->Server()->SendPackMsg(&VoteClearOptionsMsg, MSGFLAG_VITAL, ClientId);
+	}
 
 	// reset sending of vote options
 	for(auto &pPlayer : pSelf->m_apPlayers)
@@ -3657,7 +3852,7 @@ void CGameContext::ConRemoveVote(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConForceVote(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	const char *pType = pResult->GetString(0);
 	const char *pValue = pResult->GetString(1);
 	const char *pReason = pResult->NumArguments() > 2 && pResult->GetString(2)[0] ? pResult->GetString(2) : "No reason given";
@@ -3725,10 +3920,14 @@ void CGameContext::ConForceVote(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConClearVotes(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	CNetMsg_Sv_VoteClearOptions VoteClearOptionsMsg;
-	pSelf->Server()->SendPackMsg(&VoteClearOptionsMsg, MSGFLAG_VITAL, -1);
+	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
+	{
+		if(pSelf->m_apPlayers[ClientId])
+			pSelf->Server()->SendPackMsg(&VoteClearOptionsMsg, MSGFLAG_VITAL, ClientId);
+	}
 	pSelf->m_pVoteOptionHeap->Reset();
 	pSelf->m_pVoteOptionFirst = nullptr;
 	pSelf->m_pVoteOptionLast = nullptr;
@@ -3761,7 +3960,7 @@ struct CMapNameItem
 
 void CGameContext::ConAddMapVotes(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	std::vector<CMapNameItem> vMapList;
 	const char *pDirectory = pResult->GetString(0);
@@ -3831,7 +4030,7 @@ int CGameContext::MapScan(const char *pName, int IsDir, int DirType, void *pUser
 
 void CGameContext::ConVote(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	if(str_comp_nocase(pResult->GetString(0), "yes") == 0)
 		pSelf->ForceVote(true);
@@ -3841,7 +4040,7 @@ void CGameContext::ConVote(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConVotes(IConsole::IResult *pResult, void *pUserData)
 {
-	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 	int Page = pResult->NumArguments() > 0 ? pResult->GetInteger(0) : 0;
 	static const int s_EntriesPerPage = 20;
@@ -3876,7 +4075,7 @@ void CGameContext::ConchainSpecialMotdupdate(IConsole::IResult *pResult, void *p
 	pfnCallback(pResult, pCallbackUserData);
 	if(pResult->NumArguments())
 	{
-		CGameContext *pSelf = (CGameContext *)pUserData;
+		CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 		pSelf->SendMotd(-1);
 	}
 }
@@ -3886,7 +4085,7 @@ void CGameContext::ConchainSettingUpdate(IConsole::IResult *pResult, void *pUser
 	pfnCallback(pResult, pCallbackUserData);
 	if(pResult->NumArguments())
 	{
-		CGameContext *pSelf = (CGameContext *)pUserData;
+		CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 		pSelf->SendSettings(-1);
 	}
 }
@@ -3898,7 +4097,7 @@ void CGameContext::ConchainPracticeByDefaultUpdate(IConsole::IResult *pResult, v
 
 	if(pResult->NumArguments() && g_Config.m_SvTestingCommands)
 	{
-		CGameContext *pSelf = (CGameContext *)pUserData;
+		CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 
 		if(pSelf->m_pController == nullptr)
 			return;
@@ -3926,12 +4125,15 @@ void CGameContext::ConchainPracticeByDefaultUpdate(IConsole::IResult *pResult, v
 
 void CGameContext::OnConsoleInit()
 {
-	m_pServer = Kernel()->RequestInterface<IServer>();
-	m_pConfigManager = Kernel()->RequestInterface<IConfigManager>();
-	m_pConfig = m_pConfigManager->Values();
-	m_pConsole = Kernel()->RequestInterface<IConsole>();
-	m_pEngine = Kernel()->RequestInterface<IEngine>();
-	m_pStorage = Kernel()->RequestInterface<IStorage>();
+	if(!m_pServer)
+	{
+		m_pServer = Kernel()->RequestInterface<IServer>();
+		m_pConfigManager = Kernel()->RequestInterface<IConfigManager>();
+		m_pConfig = m_pConfigManager->Values();
+		m_pConsole = Kernel()->RequestInterface<IConsole>();
+		m_pEngine = Kernel()->RequestInterface<IEngine>();
+		m_pStorage = Kernel()->RequestInterface<IStorage>();
+	}
 
 	Console()->Register("tune", "s[tuning] ?f[value]", CFGFLAG_SERVER | CFGFLAG_GAME, ConTuneParam, this, "Tune variable to value or show current value");
 	Console()->Register("toggle_tune", "s[tuning] f[value 1] f[value 2]", CFGFLAG_SERVER, ConToggleTuneParam, this, "Toggle tune variable");
@@ -4166,19 +4368,25 @@ void CGameContext::OnInit(const void *pPersistentData)
 {
 	const CPersistentData *pPersistent = (const CPersistentData *)pPersistentData;
 
-	m_pServer = Kernel()->RequestInterface<IServer>();
-	m_pConfigManager = Kernel()->RequestInterface<IConfigManager>();
-	m_pConfig = m_pConfigManager->Values();
-	m_pConsole = Kernel()->RequestInterface<IConsole>();
-	m_pEngine = Kernel()->RequestInterface<IEngine>();
-	m_pStorage = Kernel()->RequestInterface<IStorage>();
-	m_pAntibot = Kernel()->RequestInterface<IAntibot>();
+	if(!m_pServer)
+	{
+		m_pServer = Kernel()->RequestInterface<IServer>();
+		m_pConfigManager = Kernel()->RequestInterface<IConfigManager>();
+		m_pConfig = m_pConfigManager->Values();
+		m_pConsole = Kernel()->RequestInterface<IConsole>();
+		m_pEngine = Kernel()->RequestInterface<IEngine>();
+		m_pStorage = Kernel()->RequestInterface<IStorage>();
+		m_pAntibot = Kernel()->RequestInterface<IAntibot>();
+	}
 	m_World.SetGameServer(this);
 	m_Events.SetGameServer(this);
 
 	m_GameUuid = RandomUuid();
-	Console()->SetGetVictimsCommandCallback(ClientsForVictim, this);
-	Console()->SetTeeHistorianCommandCallback(CommandCallback, this);
+	if(m_PrimaryWorld)
+	{
+		Console()->SetGetVictimsCommandCallback(ClientsForVictim, this);
+		Console()->SetTeeHistorianCommandCallback(CommandCallback, this);
+	}
 
 	uint64_t aSeed[2];
 	secure_random_fill(aSeed, sizeof(aSeed));
@@ -4288,7 +4496,7 @@ void CGameContext::OnInit(const void *pPersistentData)
 
 	ReadCensorList();
 
-	m_TeeHistorianActive = g_Config.m_SvTeeHistorian;
+	m_TeeHistorianActive = m_PrimaryWorld && g_Config.m_SvTeeHistorian;
 	if(m_TeeHistorianActive)
 	{
 		char aGameUuid[UUID_MAXSTRSIZE];
@@ -4352,7 +4560,8 @@ void CGameContext::OnInit(const void *pPersistentData)
 		m_TeeHistorian.Reset(&GameInfo, TeeHistorianWrite, this);
 	}
 
-	Server()->DemoRecorder_HandleAutoStart();
+	if(m_PrimaryWorld)
+		Server()->DemoRecorder_HandleAutoStart();
 
 	if(!m_pScore)
 	{
@@ -4365,7 +4574,8 @@ void CGameContext::OnInit(const void *pPersistentData)
 	// create all entities from the game layer
 	CreateAllEntities(true);
 
-	m_pAntibot->RoundStart(this);
+	if(m_PrimaryWorld)
+		m_pAntibot->RoundStart(this);
 }
 
 void CGameContext::CreateAllEntities(bool Initial)
@@ -4619,7 +4829,8 @@ void CGameContext::OnShutdown(void *pPersistentData)
 		pPersistent->m_PrevGameUuid = m_GameUuid;
 	}
 
-	Antibot()->RoundEnd();
+	if(m_PrimaryWorld)
+		Antibot()->RoundEnd();
 
 	if(m_TeeHistorianActive)
 	{
@@ -4635,11 +4846,13 @@ void CGameContext::OnShutdown(void *pPersistentData)
 		aio_free(m_pTeeHistorianFile);
 	}
 
-	// Stop any demos being recorded.
-	Server()->StopDemos();
+	// Server demos and global game settings belong to the main world.
+	if(m_PrimaryWorld)
+		Server()->StopDemos();
 
 	DeleteTempfile();
-	ConfigManager()->ResetGameSettings();
+	if(m_PrimaryWorld)
+		ConfigManager()->ResetGameSettings();
 	Collision()->Unload();
 	Layers()->Unload();
 	delete m_pController;
@@ -4679,7 +4892,7 @@ void CGameContext::LoadMapSettings()
 	}
 
 	char aBuf[IO_MAX_PATH_LENGTH];
-	str_format(aBuf, sizeof(aBuf), "maps/%s.map.cfg", g_Config.m_SvMap);
+	str_format(aBuf, sizeof(aBuf), "maps/%s.map.cfg", Map()->FullName());
 	Console()->ExecuteFile(aBuf, IConsole::CLIENT_ID_NO_GAME);
 }
 
@@ -4744,6 +4957,11 @@ void CGameContext::UpdatePlayerMaps()
 			continue;
 		if(Server()->GetClientVersion(i) >= VERSION_DDNET_OLD)
 			continue;
+		// Every world ticks this function, but only the client's own world has
+		// its CPlayer. Other contexts must not update that client's legacy ID
+		// map or dereference a missing local player.
+		if(!m_apPlayers[i])
+			continue;
 		int *pMap = Server()->GetIdMap(i);
 
 		// compute distances
@@ -4752,12 +4970,29 @@ void CGameContext::UpdatePlayerMaps()
 			Dist[j].second = j;
 			if(j == i)
 				continue;
-			if(!Server()->ClientIngame(j) || !m_apPlayers[j])
+			if(!Server()->ClientIngame(j))
 			{
 				Dist[j].first = 1e10;
 				continue;
 			}
-			CCharacter *pChr = m_apPlayers[j]->GetCharacter();
+			CPlayer *pPlayer = m_apPlayers[j];
+			const bool RemoteWorldSpectator = !pPlayer && MultiWorld() &&
+				g_Config.m_SvWorldShowSpectators &&
+				MultiWorld()->Player(j) &&
+				!MultiWorld()->SameWorld(i, j);
+			if(!pPlayer && !RemoteWorldSpectator)
+			{
+				Dist[j].first = 1e10;
+				continue;
+			}
+			if(RemoteWorldSpectator)
+			{
+				// Keep actual nearby players ahead of virtual cross-world
+				// spectators, while still assigning legacy IDs when available.
+				Dist[j].first = 1e9;
+				continue;
+			}
+			CCharacter *pChr = pPlayer->GetCharacter();
 			if(!pChr)
 			{
 				Dist[j].first = 1e9;
@@ -4816,7 +5051,7 @@ const char *CGameContext::GameType() const
 const char *CGameContext::Version() const { return m_aVersionString; }
 const char *CGameContext::NetVersion() const { return GAME_NETVERSION; }
 
-IGameServer *CreateGameServer() { return new CGameContext; }
+IGameServer *CreateGameServer() { return new CMultiWorldGameServer; }
 
 void CGameContext::OnSetAuthed(int ClientId, int Level)
 {
@@ -5086,6 +5321,12 @@ void CGameContext::Whisper(int ClientId, char *pStr)
 	const char *pName;
 	int Victim;
 	bool Error = false;
+	const auto FindWhisperVictim = [this](const char *pVictimName) {
+		const std::optional<int> LocalVictim = FindClientIdByName(pVictimName);
+		if(LocalVictim.has_value())
+			return LocalVictim.value();
+		return MultiWorld() ? MultiWorld()->FindClientByNameGlobal(pVictimName) : -1;
+	};
 
 	// add token
 	if(*pStr == '"')
@@ -5123,7 +5364,7 @@ void CGameContext::Whisper(int ClientId, char *pStr)
 			*pDst = '\0';
 			pStr++;
 
-			Victim = FindClientIdByName(pName).value_or(-1);
+			Victim = FindWhisperVictim(pName);
 		}
 	}
 	else
@@ -5140,7 +5381,7 @@ void CGameContext::Whisper(int ClientId, char *pStr)
 			{
 				pStr[0] = '\0';
 
-				Victim = FindClientIdByName(pName).value_or(-1);
+				Victim = FindWhisperVictim(pName);
 
 				pStr[0] = ' ';
 				if(Victim != -1)
@@ -5178,7 +5419,25 @@ void CGameContext::Whisper(int ClientId, char *pStr)
 void CGameContext::WhisperId(int ClientId, int VictimId, const char *pMessage)
 {
 	dbg_assert(CheckClientId(ClientId) && m_apPlayers[ClientId] != nullptr, "ClientId invalid");
-	dbg_assert(CheckClientId(VictimId) && m_apPlayers[VictimId] != nullptr, "VictimId invalid");
+	if(!CheckClientId(VictimId) || !Server()->ClientIngame(VictimId))
+	{
+		SendChatTarget(ClientId, "The player you were whispering to is no longer connected.");
+		return;
+	}
+	const bool CrossWorld = MultiWorld() && !MultiWorld()->SameWorld(ClientId, VictimId);
+	if(CrossWorld && !g_Config.m_SvWorldAllowCrossWhisper)
+	{
+		char aBuf[192];
+		str_format(aBuf, sizeof(aBuf), "'%s' is in world %d. Cross-world whispers are unavailable.", Server()->ClientName(VictimId), MultiWorld()->ClientWorldId(VictimId));
+		SendChatTarget(ClientId, aBuf);
+		return;
+	}
+	CPlayer *pVictim = CrossWorld ? MultiWorld()->Player(VictimId) : m_apPlayers[VictimId];
+	if(!pVictim)
+	{
+		SendChatTarget(ClientId, "The player you were whispering to is unavailable in this world.");
+		return;
+	}
 
 	m_apPlayers[ClientId]->m_LastWhisperTo = VictimId;
 
@@ -5214,7 +5473,7 @@ void CGameContext::WhisperId(int ClientId, int VictimId, const char *pMessage)
 		SendChatTarget(ClientId, aBuf);
 	}
 
-	if(!m_apPlayers[VictimId]->m_Whispers)
+	if(!pVictim->m_Whispers)
 	{
 		SendChatTarget(ClientId, "This person has disabled receiving whispers");
 		return;
@@ -5259,8 +5518,6 @@ void CGameContext::Converse(int ClientId, char *pStr)
 
 	if(pPlayer->m_LastWhisperTo < 0)
 		SendChatTarget(ClientId, "You do not have an ongoing conversation. Whisper to someone to start one");
-	else if(!m_apPlayers[pPlayer->m_LastWhisperTo])
-		SendChatTarget(ClientId, "The player you were whispering to hasn't reconnected yet or left. Please wait or whisper to someone else");
 	else
 		WhisperId(ClientId, pPlayer->m_LastWhisperTo, pStr);
 }
@@ -5333,11 +5590,22 @@ CClientMask CGameContext::ClientsMaskExcludeClientVersionAndHigher(int Version) 
 
 bool CGameContext::PlayerModerating() const
 {
-	return std::any_of(std::begin(m_apPlayers), std::end(m_apPlayers), [](const CPlayer *pPlayer) { return pPlayer && pPlayer->m_Moderating; });
+	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
+	{
+		const CPlayer *pPlayer = VotePlayer(ClientId);
+		if(pPlayer && pPlayer->m_Moderating)
+			return true;
+	}
+	return false;
 }
 
 void CGameContext::ForceVote(bool Success)
 {
+	if(!m_VoteCloseTime && MultiWorld() && MultiWorld()->GlobalVoteActive() && !m_VoteGlobal)
+	{
+		MultiWorld()->Context(0)->ForceVote(Success);
+		return;
+	}
 	// check if there is a vote running
 	if(!m_VoteCloseTime)
 		return;
@@ -5347,7 +5615,10 @@ void CGameContext::ForceVote(bool Success)
 
 	char aChatMessage[256];
 	str_format(aChatMessage, sizeof(aChatMessage), "Authorized player forced vote '%s'", pOption);
-	SendChatTarget(-1, aChatMessage);
+	if(m_VoteGlobal)
+		SendVoteChat(aChatMessage);
+	else
+		SendChatTarget(-1, aChatMessage);
 
 	log_info("server", "Forcing vote '%s'", pOption);
 }
@@ -5356,7 +5627,9 @@ bool CGameContext::RateLimitPlayerVote(int ClientId)
 {
 	int64_t Now = Server()->Tick();
 	int64_t TickSpeed = Server()->TickSpeed();
-	CPlayer *pPlayer = m_apPlayers[ClientId];
+	CPlayer *pPlayer = VotePlayer(ClientId);
+	if(!pPlayer)
+		return true;
 
 	if(g_Config.m_SvRconVote && !Server()->IsRconAuthed(ClientId))
 	{

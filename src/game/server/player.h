@@ -50,6 +50,7 @@ public:
 	// will be called after all Tick and PostTick calls from other players
 	void PostPostTick();
 	void Snap(int SnappingClient);
+	void SnapAsWorldSpectator(int SnappingClient);
 	void FakeSnap();
 
 	void OnDirectInput(const CNetObj_PlayerInput *pNewInput);
