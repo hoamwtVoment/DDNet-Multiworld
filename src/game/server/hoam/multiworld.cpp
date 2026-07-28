@@ -188,6 +188,8 @@ const CGameContext *CMultiWorldGameServer::ContextForCommand(int ClientId) const
 
 bool CMultiWorldGameServer::InitializeWorld(CWorld &World)
 {
+	if(World.m_IsRedirect)
+		return true;
 	if(World.m_Id == 0)
 	{
 		World.m_MapName = World.m_pGame->Map()->FullName();
@@ -231,7 +233,7 @@ bool CMultiWorldGameServer::InitializeWorld(CWorld &World)
 
 void CMultiWorldGameServer::ShutdownWorld(CWorld &World)
 {
-	if(!World.m_Initialized)
+	if(World.m_IsRedirect || !World.m_Initialized)
 		return;
 	CActiveWorldScope Scope(this, World.m_Id);
 	World.m_pGame->OnShutdown(nullptr);
@@ -276,6 +278,22 @@ bool CMultiWorldGameServer::AddWorld(int WorldId, const char *pMapName, int MaxP
 		m_Worlds.erase(It);
 		return false;
 	}
+	RefreshWorldVoteMenus();
+	return true;
+}
+
+bool CMultiWorldGameServer::AddRedirectWorld(int Port, int WorldId, const char *pDisplayName)
+{
+	if(Port <= 0 || Port > 65535 || WorldId <= 0 || FindWorld(WorldId) || !pDisplayName || !pDisplayName[0])
+		return false;
+
+	CWorld World;
+	World.m_Id = WorldId;
+	World.m_IsRedirect = true;
+	World.m_RedirectPort = Port;
+	World.m_RedirectName = pDisplayName;
+	World.m_Config = g_Config;
+	m_Worlds.emplace(WorldId, std::move(World));
 	RefreshWorldVoteMenus();
 	return true;
 }
@@ -336,7 +354,7 @@ bool CMultiWorldGameServer::RemoveWorld(int WorldId, bool Force)
 bool CMultiWorldGameServer::SetWorldMap(int WorldId, const char *pMapName)
 {
 	CWorld *pWorld = FindWorld(WorldId);
-	if(!pWorld || WorldId == 0 || !pMapName[0])
+	if(!pWorld || pWorld->m_IsRedirect || WorldId == 0 || !pMapName[0])
 		return false;
 	if(GlobalVoteActive())
 	{
@@ -484,6 +502,13 @@ void CMultiWorldGameServer::SendPerformanceStats(int ClientId, int WorldId)
 	const auto Milliseconds = [](double Nanoseconds) { return Nanoseconds / 1000000.0; };
 
 	char aBuf[256];
+	if(pWorld->m_IsRedirect)
+	{
+		str_format(aBuf, sizeof(aBuf), "World %d [redirect] name='%s' port=%d", WorldId, pWorld->m_RedirectName.c_str(), pWorld->m_RedirectPort);
+		SendLine(aBuf);
+		return;
+	}
+
 	str_format(aBuf, sizeof(aBuf), "World %d [%s] players=%d/%d entities=%d",
 		WorldId,
 		pWorld->m_Sleeping ? "sleeping" : "awake",
@@ -521,6 +546,17 @@ void CMultiWorldGameServer::SendPerformanceStats(int ClientId, int WorldId)
 void CMultiWorldGameServer::PrintWorld(const CWorld &World) const
 {
 	char aBuf[512];
+	if(World.m_IsRedirect)
+	{
+		str_format(aBuf, sizeof(aBuf), "id=%d type=redirect port=%d display_name='%s' allow_invite=%d allow_direct_join=%d",
+			World.m_Id,
+			World.m_RedirectPort,
+			World.m_RedirectName.c_str(),
+			World.m_AllowPlayerInvites,
+			World.m_AllowPlayerDirectJoin);
+		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", aBuf);
+		return;
+	}
 	str_format(aBuf, sizeof(aBuf), "id=%d map='%s' players=%d/%d initialized=%d sleeping=%d allow_invite=%d allow_direct_join=%d",
 		World.m_Id,
 		World.m_MapName.c_str(),
@@ -761,10 +797,18 @@ bool CMultiWorldGameServer::MovePlayer(int ClientId, int WorldId, bool FromMenu)
 		return false;
 	}
 	CWorld *pTarget = FindWorld(WorldId);
-	if(!pTarget || !pTarget->m_Initialized)
+	if(!pTarget || (!pTarget->m_IsRedirect && !pTarget->m_Initialized))
 	{
 		ContextForClient(ClientId)->SendChatTarget(ClientId, "World is unavailable.");
 		return false;
+	}
+	if(pTarget->m_IsRedirect)
+	{
+		char aBuf[256];
+		str_format(aBuf, sizeof(aBuf), "redirecting client %d through world %d to port %d%s", ClientId, WorldId, pTarget->m_RedirectPort, FromMenu ? " via vote menu" : "");
+		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", aBuf);
+		Server()->RedirectClient(ClientId, pTarget->m_RedirectPort);
+		return true;
 	}
 	if(m_aClientWorldIds[ClientId] == WorldId)
 	{
@@ -917,12 +961,17 @@ int CMultiWorldGameServer::WorldVoteOptionCount(int ClientId) const
 	if(!in_range(ClientId, 0, MAX_CLIENTS - 1))
 		return Count;
 	const int ExpandedWorldId = m_aExpandedWorldVoteIds[ClientId];
-	if(!FindWorld(ExpandedWorldId))
+	const CWorld *pExpandedWorld = FindWorld(ExpandedWorldId);
+	if(!pExpandedWorld)
 		return Count;
 
-	// World 0 cannot be deleted. Reload and delete stay visible to everyone,
-	// but execution requires RCON authentication and otherwise gives feedback.
-	Count += ExpandedWorldId == 0 ? 2 : 3;
+	// Every world has an enter action. Map worlds also have reload, and every
+	// non-main world has delete. Debug actions require RCON authentication.
+	Count += 1;
+	if(!pExpandedWorld->m_IsRedirect)
+		Count += 1;
+	if(ExpandedWorldId != 0)
+		Count += 1;
 	return Count;
 }
 
@@ -936,6 +985,12 @@ bool CMultiWorldGameServer::FormatWorldVoteDescription(int ClientId, int Index, 
 	{
 		if(Index-- == 0)
 		{
+			if(World.m_IsRedirect)
+			{
+				str_format(pBuffer, BufferSize, "[WORLD %d] %s -> :%d [REDIRECT]", WorldId, World.m_RedirectName.c_str(), World.m_RedirectPort);
+				return true;
+			}
+
 			str_format(pBuffer, BufferSize, "[WORLD %d] %s %d/%d [%s]", WorldId, World.m_MapName.c_str(), WorldPlayerCount(WorldId), World.m_MaxPlayers, World.m_Sleeping ? "SLEEPING" : "AWAKE");
 
 			int Shown = 0;
@@ -956,7 +1011,7 @@ bool CMultiWorldGameServer::FormatWorldVoteDescription(int ClientId, int Index, 
 			str_format(pBuffer, BufferSize, "- [ENTER WORLD %d]", WorldId);
 			return true;
 		}
-		if(Index-- == 0)
+		if(!World.m_IsRedirect && Index-- == 0)
 		{
 			str_format(pBuffer, BufferSize, "- [RELOAD WORLD %d] %s", WorldId, World.m_MapName.c_str());
 			return true;
@@ -995,6 +1050,8 @@ bool CMultiWorldGameServer::HandleWorldVoteOption(int ClientId, const char *pDes
 		str_format(aPrefix, sizeof(aPrefix), "- [RELOAD WORLD %d]", WorldId);
 		if(str_startswith(pDescription, aPrefix))
 		{
+			if(World.m_IsRedirect)
+				return true;
 			if(!Server()->IsRconAuthed(ClientId))
 			{
 				ContextForClient(ClientId)->SendChatTarget(ClientId, "This world debug action requires RCON authentication.");
@@ -1060,7 +1117,7 @@ bool CMultiWorldGameServer::InvitePlayer(int TargetId, int InviterId, int WorldI
 		return false;
 	}
 	const CWorld *pWorld = FindWorld(WorldId);
-	if(!pWorld || !pWorld->m_Initialized)
+	if(!pWorld || (!pWorld->m_IsRedirect && !pWorld->m_Initialized))
 	{
 		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "world invitation target world is unavailable");
 		if(InviterId >= 0)
@@ -1280,6 +1337,7 @@ void CMultiWorldGameServer::OnConsoleInit()
 	pMain->OnConsoleInit();
 
 	Console()->Register("world_add", "?s[map] ?i[max players]", CFGFLAG_SERVER, ConWorldAdd, this, "Create an isolated world with the smallest available ID; omitted map uses the main map");
+	Console()->Register("world_addredirect", "i[port] i[world id] r[display name]", CFGFLAG_SERVER, ConWorldAddRedirect, this, "Create a world entry that redirects players to another port");
 	Console()->Register("world_remove", "i[world id] ?i[force]", CFGFLAG_SERVER, ConWorldRemove, this, "Remove a world and move its players to world 0; force allows removing world 0 for crash testing");
 	Console()->Register("world_list", "", CFGFLAG_SERVER, ConWorldList, this, "List all worlds");
 	Console()->Register("world_info", "i[world id]", CFGFLAG_SERVER, ConWorldInfo, this, "Show world details");
@@ -1312,7 +1370,7 @@ void CMultiWorldGameServer::OnInit(const void *pPersistentData)
 
 	for(auto &[WorldId, World] : m_Worlds)
 	{
-		if(WorldId != 0)
+		if(WorldId != 0 && !World.m_IsRedirect)
 			InitializeWorld(World);
 	}
 
@@ -1458,7 +1516,7 @@ void CMultiWorldGameServer::OnSnap(int ClientId, bool GlobalSnap, bool Recording
 {
 	const int WorldId = ClientId < 0 ? 0 : ClientWorldId(ClientId);
 	CWorld *pWorld = FindWorld(WorldId);
-	if(!pWorld || pWorld->m_Sleeping)
+	if(!pWorld || !pWorld->m_Initialized || pWorld->m_Sleeping)
 		return;
 	const int64_t Start = time_get_nanoseconds().count();
 	if(ClientId < 0)
@@ -1547,6 +1605,8 @@ void CMultiWorldGameServer::OnClientDrop(int ClientId, const char *pReason)
 	// connection.
 	for(auto &[WorldId, World] : m_Worlds)
 	{
+		if(!World.m_pGame)
+			continue;
 		for(CPlayer *pPlayer : World.m_pGame->m_apPlayers)
 		{
 			if(pPlayer && pPlayer->m_LastWhisperTo == ClientId)
@@ -1690,6 +1750,23 @@ void CMultiWorldGameServer::ConWorldAdd(IConsole::IResult *pResult, void *pUserD
 		str_format(aBuf, sizeof(aBuf), "added world %d", WorldId);
 		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", aBuf);
 	}
+}
+
+void CMultiWorldGameServer::ConWorldAddRedirect(IConsole::IResult *pResult, void *pUserData)
+{
+	auto *pSelf = static_cast<CMultiWorldGameServer *>(pUserData);
+	const int Port = pResult->GetInteger(0);
+	const int WorldId = pResult->GetInteger(1);
+	const char *pDisplayName = pResult->GetString(2);
+	if(!pSelf->AddRedirectWorld(Port, WorldId, pDisplayName))
+	{
+		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "failed to add redirect world; port must be 1-65535, world ID must be unused and greater than 0, and display name must not be empty");
+		return;
+	}
+
+	char aBuf[256];
+	str_format(aBuf, sizeof(aBuf), "added redirect world %d to port %d as '%s'", WorldId, Port, pDisplayName);
+	pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", aBuf);
 }
 
 void CMultiWorldGameServer::ConWorldRemove(IConsole::IResult *pResult, void *pUserData)

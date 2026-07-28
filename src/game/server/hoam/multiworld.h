@@ -35,10 +35,13 @@ class CMultiWorldGameServer final : public IGameServer
 		int m_Id = 0;
 		int m_MaxPlayers = MAX_CLIENTS;
 		std::string m_MapName;
+		std::string m_RedirectName;
 		std::unique_ptr<CGameContext> m_pGame;
 		CConfig m_Config;
 		bool m_Initialized = false;
 		bool m_Sleeping = false;
+		bool m_IsRedirect = false;
+		int m_RedirectPort = 0;
 		bool m_AllowPlayerInvites = true;
 		bool m_AllowPlayerDirectJoin = true;
 		CPerformanceSamples m_TickTimes;
@@ -112,6 +115,7 @@ class CMultiWorldGameServer final : public IGameServer
 	void ShutdownWorld(CWorld &World);
 	int NextWorldId() const;
 	bool AddWorld(int WorldId, const char *pMapName, int MaxPlayers);
+	bool AddRedirectWorld(int Port, int WorldId, const char *pDisplayName);
 	bool RemoveWorld(int WorldId, bool Force = false);
 	bool SetWorldMap(int WorldId, const char *pMapName);
 	bool SetWorldMaxPlayers(int WorldId, int MaxPlayers);
@@ -137,6 +141,7 @@ class CMultiWorldGameServer final : public IGameServer
 	bool AnyVoteActive() const;
 
 	static void ConWorldAdd(IConsole::IResult *pResult, void *pUserData);
+	static void ConWorldAddRedirect(IConsole::IResult *pResult, void *pUserData);
 	static void ConWorldRemove(IConsole::IResult *pResult, void *pUserData);
 	static void ConWorldList(IConsole::IResult *pResult, void *pUserData);
 	static void ConWorldInfo(IConsole::IResult *pResult, void *pUserData);
