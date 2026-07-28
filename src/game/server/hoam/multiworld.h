@@ -93,6 +93,7 @@ class CMultiWorldGameServer final : public IGameServer
 	std::array<int, MAX_CLIENTS> m_aExpandedWorldVoteIds{};
 	int m_ActiveWorldId = -1;
 	bool m_Initialized = false;
+	bool m_MainWorldOnlyReload = false;
 
 	class CActiveWorldScope
 	{

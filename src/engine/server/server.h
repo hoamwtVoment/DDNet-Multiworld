@@ -86,7 +86,7 @@ class CServer : public IServer
 	class CDbConnectionPool *m_pConnectionPool;
 
 	int m_PreviousDebugDummies = 0;
-	void UpdateDebugDummies(bool ForceDisconnect);
+	void UpdateDebugDummies(bool ForceDisconnect, int WorldId = -1);
 	int ActiveBroadcastWorldId() const;
 
 public:

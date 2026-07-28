@@ -1358,6 +1358,7 @@ void CMultiWorldGameServer::OnConsoleInit()
 
 void CMultiWorldGameServer::OnInit(const void *pPersistentData)
 {
+	const bool MainWorldOnlyReload = pPersistentData && m_MainWorldOnlyReload;
 	CWorld &Main = m_Worlds.at(0);
 	{
 		CActiveWorldScope Scope(this, 0);
@@ -1368,17 +1369,21 @@ void CMultiWorldGameServer::OnInit(const void *pPersistentData)
 	Main.m_Initialized = true;
 	m_Initialized = true;
 
-	for(auto &[WorldId, World] : m_Worlds)
+	if(!MainWorldOnlyReload)
 	{
-		if(WorldId != 0 && !World.m_IsRedirect)
-			InitializeWorld(World);
+		for(auto &[WorldId, World] : m_Worlds)
+		{
+			if(WorldId != 0 && !World.m_IsRedirect)
+				InitializeWorld(World);
+		}
 	}
 
 	// The engine sends its first MAP_CHANGE before OnInit during a main-map
-	// reload. Child worlds have just been rebuilt here, so pin every child
-	// client to the newly registered map generation and resend the handshake.
-	// If a child failed to initialize, safely route its clients to world 0.
-	if(pPersistentData)
+	// full reload. Child worlds have just been rebuilt in that case, so pin
+	// every child client to the newly registered map generation and resend the
+	// handshake. A normal world-0 map change preserves child contexts and
+	// clients entirely, therefore they must not receive MAP_CHANGE.
+	if(pPersistentData && !MainWorldOnlyReload)
 	{
 		auto *pServer = static_cast<CServer *>(m_pServer);
 		for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
@@ -1405,13 +1410,22 @@ void CMultiWorldGameServer::OnInit(const void *pPersistentData)
 			pServer->RejoinClientWorld(ClientId);
 		}
 	}
+	else if(MainWorldOnlyReload)
+	{
+		RefreshWorldVoteMenus();
+	}
+	m_MainWorldOnlyReload = false;
 }
 
 bool CMultiWorldGameServer::OnMapChange(char *pNewMapName, int MapNameSize)
 {
+	m_MainWorldOnlyReload = m_Initialized && Server()->Tick() < MAX_TICK;
 	CGameContext *pMain = Context(0);
 	if(!pMain->OnMapChange(pNewMapName, MapNameSize))
+	{
+		m_MainWorldOnlyReload = false;
 		return false;
+	}
 	if(pMain->m_pMap.use_count() > 1)
 	{
 		m_pPreviousMainMap = pMain->m_pMap;
@@ -1422,22 +1436,39 @@ bool CMultiWorldGameServer::OnMapChange(char *pNewMapName, int MapNameSize)
 
 void CMultiWorldGameServer::OnMapLoadResult(bool Success)
 {
-	if(!m_pPreviousMainMap)
-		return;
+	if(m_pPreviousMainMap)
+	{
+		if(!Success)
+			Context(0)->m_pMap = m_pPreviousMainMap;
+		m_pPreviousMainMap.reset();
+	}
 	if(!Success)
-		Context(0)->m_pMap = m_pPreviousMainMap;
-	m_pPreviousMainMap.reset();
+		m_MainWorldOnlyReload = false;
 }
 
 void CMultiWorldGameServer::OnShutdown(void *pPersistentData)
 {
-	for(auto &Known : m_aSixupRemoteKnown)
-		Known.reset();
-	for(auto It = m_Worlds.rbegin(); It != m_Worlds.rend(); ++It)
+	const bool MainWorldOnlyReload = pPersistentData && m_MainWorldOnlyReload;
+	if(MainWorldOnlyReload)
 	{
-		if(It->first == 0 || !It->second.m_Initialized)
-			continue;
-		ShutdownWorld(It->second);
+		// World-0 viewers lose their client roster during MAP_CHANGE. Child
+		// viewers keep theirs because their network state is untouched.
+		for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
+		{
+			if(m_aClientWorldIds[ClientId] == 0)
+				m_aSixupRemoteKnown[ClientId].reset();
+		}
+	}
+	else
+	{
+		for(auto &Known : m_aSixupRemoteKnown)
+			Known.reset();
+		for(auto It = m_Worlds.rbegin(); It != m_Worlds.rend(); ++It)
+		{
+			if(It->first == 0 || !It->second.m_Initialized)
+				continue;
+			ShutdownWorld(It->second);
+		}
 	}
 	CWorld &Main = m_Worlds.at(0);
 	if(Main.m_Initialized)
@@ -1446,7 +1477,8 @@ void CMultiWorldGameServer::OnShutdown(void *pPersistentData)
 		Main.m_pGame->OnShutdown(pPersistentData);
 		Main.m_Initialized = false;
 	}
-	m_Initialized = false;
+	if(!MainWorldOnlyReload)
+		m_Initialized = false;
 }
 
 void CMultiWorldGameServer::OnTick()

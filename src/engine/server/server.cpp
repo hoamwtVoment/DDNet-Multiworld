@@ -3304,7 +3304,7 @@ int CServer::LoadMap(const char *pMapName)
 	return 1;
 }
 
-void CServer::UpdateDebugDummies(bool ForceDisconnect)
+void CServer::UpdateDebugDummies(bool ForceDisconnect, int WorldId)
 {
 	if(m_PreviousDebugDummies == g_Config.m_DbgDummies && !ForceDisconnect)
 		return;
@@ -3315,6 +3315,8 @@ void CServer::UpdateDebugDummies(bool ForceDisconnect)
 		const bool AddDummy = !ForceDisconnect && DummyIndex < g_Config.m_DbgDummies;
 		const int ClientId = MaxClients() - DummyIndex - 1;
 		CClient &Client = m_aClients[ClientId];
+		if(ForceDisconnect && WorldId >= 0 && Client.m_WorldId != WorldId)
+			continue;
 		if(AddDummy && m_aClients[ClientId].m_State == CClient::STATE_EMPTY)
 		{
 			NewClientCallback(ClientId, this, false);
@@ -3506,6 +3508,13 @@ int CServer::Run()
 			if(m_MapReload || m_SameMapReload || m_CurrentGameTick >= MAX_TICK) // force reload to make sure the ticks stay within a valid range
 			{
 				const bool SameMapReload = m_SameMapReload;
+				// A regular main-map reload must not disturb independently
+				// running child worlds. At the tick limit all worlds need a
+				// full restart so the shared engine tick can safely reset.
+				const bool MainWorldOnlyReload = m_CurrentGameTick < MAX_TICK && !m_WorldMapData.empty();
+				const auto ClientNeedsMapReload = [&](int ClientId) {
+					return !MainWorldOnlyReload || m_aClients[ClientId].m_WorldId == 0;
+				};
 				// load map
 				if(LoadMap(Config()->m_SvMap))
 				{
@@ -3514,18 +3523,18 @@ int CServer::Run()
 					// ask the game for the data it wants to persist past a map change
 					for(int i = 0; i < MAX_CLIENTS; i++)
 					{
-						if(m_aClients[i].m_State == CClient::STATE_INGAME)
+						if(ClientNeedsMapReload(i) && m_aClients[i].m_State == CClient::STATE_INGAME)
 						{
 							m_aClients[i].m_HasPersistentData = GameServer()->OnClientDataPersist(i, m_aClients[i].m_pPersistentData);
 						}
 					}
 
-					UpdateDebugDummies(true);
+					UpdateDebugDummies(true, MainWorldOnlyReload ? 0 : -1);
 					GameServer()->OnShutdown(m_pPersistentData);
 
 					for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
 					{
-						if(m_aClients[ClientId].m_State <= CClient::STATE_AUTH)
+						if(!ClientNeedsMapReload(ClientId) || m_aClients[ClientId].m_State <= CClient::STATE_AUTH)
 							continue;
 
 						if(SameMapReload)
@@ -3541,8 +3550,11 @@ int CServer::Run()
 						m_aClients[ClientId].m_State = CClient::STATE_CONNECTING;
 					}
 
-					m_GameStartTime = time_get();
-					m_CurrentGameTick = MIN_TICK;
+					if(!MainWorldOnlyReload)
+					{
+						m_GameStartTime = time_get();
+						m_CurrentGameTick = MIN_TICK;
+					}
 					m_ServerInfoFirstRequest = 0;
 					Kernel()->ReregisterInterface(GameServer());
 					Console()->StoreCommands(true);
@@ -3552,7 +3564,7 @@ int CServer::Run()
 					for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
 					{
 						CClient &Client = m_aClients[ClientId];
-						if(Client.m_State < CClient::STATE_PREAUTH)
+						if(!ClientNeedsMapReload(ClientId) || Client.m_State < CClient::STATE_PREAUTH)
 							continue;
 
 						// When doing a map change, a new Teehistorian file is created. For players that are already
