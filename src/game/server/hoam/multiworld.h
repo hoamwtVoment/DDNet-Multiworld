@@ -39,6 +39,8 @@ class CMultiWorldGameServer final : public IGameServer
 		CConfig m_Config;
 		bool m_Initialized = false;
 		bool m_Sleeping = false;
+		bool m_AllowPlayerInvites = true;
+		bool m_AllowPlayerDirectJoin = true;
 		CPerformanceSamples m_TickTimes;
 		CPerformanceSamples m_SnapTimes;
 		CPerformanceSamples m_ConfigSwitchTimes;
@@ -56,6 +58,7 @@ class CMultiWorldGameServer final : public IGameServer
 		int m_InviterId = -1;
 		int m_WorldId = 0;
 		int64_t m_ExpireTime = 0;
+		bool m_AdminInvite = false;
 	};
 
 	enum class EReconnectFeedback
@@ -112,6 +115,8 @@ class CMultiWorldGameServer final : public IGameServer
 	bool RemoveWorld(int WorldId, bool Force = false);
 	bool SetWorldMap(int WorldId, const char *pMapName);
 	bool SetWorldMaxPlayers(int WorldId, int MaxPlayers);
+	bool SetWorldAllowPlayerInvites(int WorldId, bool Allow);
+	bool SetWorldAllowPlayerDirectJoin(int WorldId, bool Allow);
 	void PrintWorld(const CWorld &World) const;
 	std::string ReconnectKey(int ClientId) const;
 	void RecordReconnectState(int ClientId);
@@ -126,6 +131,7 @@ class CMultiWorldGameServer final : public IGameServer
 	void UpdateSixupRemoteRosters();
 	void ExpireWorldInvites();
 	void ClearWorldInvite(int ClientId);
+	bool InvitePlayer(int TargetId, int InviterId, int WorldId, bool AdminInvite);
 	void SendGlobalChat(const char *pText, int VersionFlags = CGameContext::FLAG_SIX | CGameContext::FLAG_SIXUP);
 	void SendGlobalPlayerChat(int ClientId, const char *pText);
 	bool AnyVoteActive() const;
@@ -137,6 +143,8 @@ class CMultiWorldGameServer final : public IGameServer
 	static void ConWorldMovePlayer(IConsole::IResult *pResult, void *pUserData);
 	static void ConWorldSetMap(IConsole::IResult *pResult, void *pUserData);
 	static void ConWorldSetMaxPlayers(IConsole::IResult *pResult, void *pUserData);
+	static void ConWorldSetAllowInvite(IConsole::IResult *pResult, void *pUserData);
+	static void ConWorldSetAllowJoin(IConsole::IResult *pResult, void *pUserData);
 	static void ConWorldJoin(IConsole::IResult *pResult, void *pUserData);
 	static void ConWorldSpectatePlayer(IConsole::IResult *pResult, void *pUserData);
 	static void ConWorldInvite(IConsole::IResult *pResult, void *pUserData);

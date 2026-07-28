@@ -427,6 +427,24 @@ bool CMultiWorldGameServer::SetWorldMaxPlayers(int WorldId, int MaxPlayers)
 	return true;
 }
 
+bool CMultiWorldGameServer::SetWorldAllowPlayerInvites(int WorldId, bool Allow)
+{
+	CWorld *pWorld = FindWorld(WorldId);
+	if(!pWorld)
+		return false;
+	pWorld->m_AllowPlayerInvites = Allow;
+	return true;
+}
+
+bool CMultiWorldGameServer::SetWorldAllowPlayerDirectJoin(int WorldId, bool Allow)
+{
+	CWorld *pWorld = FindWorld(WorldId);
+	if(!pWorld)
+		return false;
+	pWorld->m_AllowPlayerDirectJoin = Allow;
+	return true;
+}
+
 int CMultiWorldGameServer::WorldPlayerCount(int WorldId) const
 {
 	int Count = 0;
@@ -503,7 +521,15 @@ void CMultiWorldGameServer::SendPerformanceStats(int ClientId, int WorldId)
 void CMultiWorldGameServer::PrintWorld(const CWorld &World) const
 {
 	char aBuf[512];
-	str_format(aBuf, sizeof(aBuf), "id=%d map='%s' players=%d/%d initialized=%d sleeping=%d", World.m_Id, World.m_MapName.c_str(), WorldPlayerCount(World.m_Id), World.m_MaxPlayers, World.m_Initialized, World.m_Sleeping);
+	str_format(aBuf, sizeof(aBuf), "id=%d map='%s' players=%d/%d initialized=%d sleeping=%d allow_invite=%d allow_direct_join=%d",
+		World.m_Id,
+		World.m_MapName.c_str(),
+		WorldPlayerCount(World.m_Id),
+		World.m_MaxPlayers,
+		World.m_Initialized,
+		World.m_Sleeping,
+		World.m_AllowPlayerInvites,
+		World.m_AllowPlayerDirectJoin);
 	Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", aBuf);
 }
 
@@ -1018,6 +1044,78 @@ void CMultiWorldGameServer::ClearWorldInvite(int ClientId)
 		m_aWorldInvites[ClientId] = CWorldInvite();
 }
 
+bool CMultiWorldGameServer::InvitePlayer(int TargetId, int InviterId, int WorldId, bool AdminInvite)
+{
+	CGameContext *pInviterContext = ContextForCommand(InviterId);
+	if(!Player(TargetId))
+	{
+		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "invalid world invitation target");
+		if(InviterId >= 0)
+			pInviterContext->SendChatTarget(InviterId, "Invalid player to invite.");
+		return false;
+	}
+	if(TargetId == InviterId)
+	{
+		pInviterContext->SendChatTarget(InviterId, "You cannot invite yourself.");
+		return false;
+	}
+	const CWorld *pWorld = FindWorld(WorldId);
+	if(!pWorld || !pWorld->m_Initialized)
+	{
+		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "world invitation target world is unavailable");
+		if(InviterId >= 0)
+			pInviterContext->SendChatTarget(InviterId, "That world is unavailable.");
+		return false;
+	}
+	if(!AdminInvite && !pWorld->m_AllowPlayerInvites)
+	{
+		pInviterContext->SendChatTarget(InviterId, "Player invitations are disabled in this world.");
+		return false;
+	}
+	if(WorldPlayerCount(WorldId) >= pWorld->m_MaxPlayers)
+	{
+		if(InviterId >= 0)
+			pInviterContext->SendChatTarget(InviterId, "That world is full.");
+		else
+			Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "world invitation target world is full");
+		return false;
+	}
+	if(ClientWorldId(TargetId) == WorldId)
+	{
+		if(InviterId >= 0)
+			pInviterContext->SendChatTarget(InviterId, "That player is already in the requested world.");
+		else
+			Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "player is already in the requested world");
+		return false;
+	}
+
+	const CWorldInvite PreviousInvite = m_aWorldInvites[TargetId];
+	if(PreviousInvite.m_Active && Player(PreviousInvite.m_InviterId))
+		ContextForClient(PreviousInvite.m_InviterId)->SendChatTarget(PreviousInvite.m_InviterId, "Your previous world invitation was replaced.");
+
+	CWorldInvite &Invite = m_aWorldInvites[TargetId];
+	Invite.m_Active = true;
+	Invite.m_InviterId = InviterId;
+	Invite.m_WorldId = WorldId;
+	Invite.m_ExpireTime = time_get() + time_freq() * 60;
+	Invite.m_AdminInvite = AdminInvite;
+
+	char aTargetMessage[256];
+	if(InviterId >= 0)
+		str_format(aTargetMessage, sizeof(aTargetMessage), "'%s' invited you to world %d. Use /worldinvite accept or /worldinvite decline within 60 seconds.", Server()->ClientName(InviterId), WorldId);
+	else
+		str_format(aTargetMessage, sizeof(aTargetMessage), "The server invited you to world %d. Use /worldinvite accept or /worldinvite decline within 60 seconds.", WorldId);
+	ContextForClient(TargetId)->SendChatTarget(TargetId, aTargetMessage);
+
+	char aFeedback[160];
+	str_format(aFeedback, sizeof(aFeedback), "Invited '%s' to world %d.", Server()->ClientName(TargetId), WorldId);
+	if(InviterId >= 0)
+		pInviterContext->SendChatTarget(InviterId, aFeedback);
+	else
+		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", aFeedback);
+	return true;
+}
+
 void CMultiWorldGameServer::ExpireWorldInvites()
 {
 	const int64_t Now = time_get();
@@ -1188,10 +1286,12 @@ void CMultiWorldGameServer::OnConsoleInit()
 	Console()->Register("world_moveplayer", "v[id] i[world id]", CFGFLAG_SERVER, ConWorldMovePlayer, this, "Move a player to a world");
 	Console()->Register("world_setmap", "i[world id] r[map]", CFGFLAG_SERVER, ConWorldSetMap, this, "Change a non-main world's map");
 	Console()->Register("world_setmaxplayers", "i[world id] i[max players]", CFGFLAG_SERVER, ConWorldSetMaxPlayers, this, "Set a world's player limit");
+	Console()->Register("world_setallowinvite", "i[world id] i[allow]", CFGFLAG_SERVER, ConWorldSetAllowInvite, this, "Allow ordinary players to invite others to a world");
+	Console()->Register("world_setallowjoin", "i[world id] i[allow]", CFGFLAG_SERVER, ConWorldSetAllowJoin, this, "Allow ordinary players to join a world directly");
 	Console()->Register("world_join", "i[world id]", CFGFLAG_CHAT | CFGFLAG_SERVER, ConWorldJoin, this, "Join a multi-world world");
 	Console()->Register("world_spectateplayer", "i[client id] ?i[delay minutes]", CFGFLAG_SERVER, ConWorldSpectatePlayer, this, "Move a player in any world to spectators");
 	Console()->Register("world_invite", "v[id] ?i[world id]", CFGFLAG_SERVER, ConWorldInvite, this, "Invite a player to a world");
-	Console()->Register("worldinvite", "s[action]", CFGFLAG_CHAT, ConWorldInviteResponse, this, "Accept or decline a pending world invitation");
+	Console()->Register("worldinvite", "r[action or player]", CFGFLAG_CHAT, ConWorldInviteResponse, this, "Invite a player to your world, or accept/decline a pending invitation");
 	Console()->Register("worldstats", "?i[world id]", CFGFLAG_CHAT | CFGFLAG_SERVER, ConWorldStats, this, "Show multi-world performance statistics");
 	Console()->Register("global", "r[text]", CFGFLAG_CHAT | CFGFLAG_NONTEEHISTORIC, ConGlobal, this, "Send a public chat message to every world");
 	Console()->Chain("sv_world_debug", ConchainWorldDebug, this);
@@ -1702,12 +1802,38 @@ void CMultiWorldGameServer::ConWorldSetMaxPlayers(IConsole::IResult *pResult, vo
 		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "failed to set world max players");
 }
 
+void CMultiWorldGameServer::ConWorldSetAllowInvite(IConsole::IResult *pResult, void *pUserData)
+{
+	auto *pSelf = static_cast<CMultiWorldGameServer *>(pUserData);
+	if(!pSelf->SetWorldAllowPlayerInvites(pResult->GetInteger(0), pResult->GetInteger(1) != 0))
+		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "failed to set world player invitation permission");
+	else
+		pSelf->PrintWorld(*pSelf->FindWorld(pResult->GetInteger(0)));
+}
+
+void CMultiWorldGameServer::ConWorldSetAllowJoin(IConsole::IResult *pResult, void *pUserData)
+{
+	auto *pSelf = static_cast<CMultiWorldGameServer *>(pUserData);
+	if(!pSelf->SetWorldAllowPlayerDirectJoin(pResult->GetInteger(0), pResult->GetInteger(1) != 0))
+		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "failed to set world direct join permission");
+	else
+		pSelf->PrintWorld(*pSelf->FindWorld(pResult->GetInteger(0)));
+}
+
 void CMultiWorldGameServer::ConWorldJoin(IConsole::IResult *pResult, void *pUserData)
 {
 	auto *pSelf = static_cast<CMultiWorldGameServer *>(pUserData);
 	if(!in_range(pResult->m_ClientId, 0, MAX_CLIENTS - 1))
 		return;
-	pSelf->MovePlayer(pResult->m_ClientId, pResult->GetInteger(0), true);
+	const int WorldId = pResult->GetInteger(0);
+	const CWorld *pWorld = pSelf->FindWorld(WorldId);
+	const bool FromChat = (pSelf->Console()->FlagMask() & CFGFLAG_CHAT) != 0;
+	if(FromChat && pWorld && !pWorld->m_AllowPlayerDirectJoin)
+	{
+		pSelf->ContextForClient(pResult->m_ClientId)->SendChatTarget(pResult->m_ClientId, "Direct player joining is disabled for this world.");
+		return;
+	}
+	pSelf->MovePlayer(pResult->m_ClientId, WorldId, true);
 }
 
 void CMultiWorldGameServer::ConWorldSpectatePlayer(IConsole::IResult *pResult, void *pUserData)
@@ -1725,68 +1851,7 @@ void CMultiWorldGameServer::ConWorldInvite(IConsole::IResult *pResult, void *pUs
 	const int TargetId = pResult->GetVictim();
 	const int InviterId = in_range(pResult->m_ClientId, 0, MAX_CLIENTS - 1) && pSelf->Player(pResult->m_ClientId) ? pResult->m_ClientId : -1;
 	const int WorldId = pResult->NumArguments() > 1 ? pResult->GetInteger(1) : (InviterId >= 0 ? pSelf->ClientWorldId(InviterId) : 0);
-
-	CGameContext *pInviterContext = pSelf->ContextForCommand(InviterId);
-	if(!pSelf->Player(TargetId))
-	{
-		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "invalid world invitation target");
-		if(InviterId >= 0)
-			pInviterContext->SendChatTarget(InviterId, "Invalid player to invite.");
-		return;
-	}
-	if(TargetId == InviterId)
-	{
-		pInviterContext->SendChatTarget(InviterId, "You cannot invite yourself.");
-		return;
-	}
-	const CWorld *pWorld = pSelf->FindWorld(WorldId);
-	if(!pWorld || !pWorld->m_Initialized)
-	{
-		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "world invitation target world is unavailable");
-		if(InviterId >= 0)
-			pInviterContext->SendChatTarget(InviterId, "That world is unavailable.");
-		return;
-	}
-	if(pSelf->WorldPlayerCount(WorldId) >= pWorld->m_MaxPlayers)
-	{
-		if(InviterId >= 0)
-			pInviterContext->SendChatTarget(InviterId, "That world is full.");
-		else
-			pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "world invitation target world is full");
-		return;
-	}
-	if(pSelf->ClientWorldId(TargetId) == WorldId)
-	{
-		if(InviterId >= 0)
-			pInviterContext->SendChatTarget(InviterId, "That player is already in the requested world.");
-		else
-			pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "player is already in the requested world");
-		return;
-	}
-
-	const CWorldInvite PreviousInvite = pSelf->m_aWorldInvites[TargetId];
-	if(PreviousInvite.m_Active && pSelf->Player(PreviousInvite.m_InviterId))
-		pSelf->ContextForClient(PreviousInvite.m_InviterId)->SendChatTarget(PreviousInvite.m_InviterId, "Your previous world invitation was replaced.");
-
-	CWorldInvite &Invite = pSelf->m_aWorldInvites[TargetId];
-	Invite.m_Active = true;
-	Invite.m_InviterId = InviterId;
-	Invite.m_WorldId = WorldId;
-	Invite.m_ExpireTime = time_get() + time_freq() * 60;
-
-	char aTargetMessage[256];
-	if(InviterId >= 0)
-		str_format(aTargetMessage, sizeof(aTargetMessage), "'%s' invited you to world %d. Use /worldinvite accept or /worldinvite decline within 60 seconds.", pSelf->Server()->ClientName(InviterId), WorldId);
-	else
-		str_format(aTargetMessage, sizeof(aTargetMessage), "The server invited you to world %d. Use /worldinvite accept or /worldinvite decline within 60 seconds.", WorldId);
-	pSelf->ContextForClient(TargetId)->SendChatTarget(TargetId, aTargetMessage);
-
-	char aFeedback[160];
-	str_format(aFeedback, sizeof(aFeedback), "Invited '%s' to world %d.", pSelf->Server()->ClientName(TargetId), WorldId);
-	if(InviterId >= 0)
-		pInviterContext->SendChatTarget(InviterId, aFeedback);
-	else
-		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", aFeedback);
+	pSelf->InvitePlayer(TargetId, InviterId, WorldId, true);
 }
 
 void CMultiWorldGameServer::ConWorldInviteResponse(IConsole::IResult *pResult, void *pUserData)
@@ -1797,20 +1862,32 @@ void CMultiWorldGameServer::ConWorldInviteResponse(IConsole::IResult *pResult, v
 		return;
 
 	CGameContext *pContext = pSelf->ContextForCommand(ClientId);
+	const char *pAction = pResult->GetString(0);
 	CWorldInvite Invite = pSelf->m_aWorldInvites[ClientId];
 	if(Invite.m_Active && time_get() > Invite.m_ExpireTime)
 	{
 		pSelf->ClearWorldInvite(ClientId);
 		Invite.m_Active = false;
 	}
+
+	const bool Accept = str_comp_nocase(pAction, "accept") == 0;
+	const bool Decline = str_comp_nocase(pAction, "decline") == 0 || str_comp_nocase(pAction, "reject") == 0;
+	if(!Accept && !Decline)
+	{
+		int TargetId = -1;
+		if(!str_toint(pAction, &TargetId))
+			TargetId = pSelf->FindClientByNameGlobal(pAction);
+		pSelf->InvitePlayer(TargetId, ClientId, pSelf->ClientWorldId(ClientId), false);
+		return;
+	}
+
 	if(!Invite.m_Active)
 	{
 		pContext->SendChatTarget(ClientId, "You do not have a pending world invitation.");
 		return;
 	}
 
-	const char *pAction = pResult->GetString(0);
-	if(str_comp_nocase(pAction, "decline") == 0)
+	if(Decline)
 	{
 		pSelf->ClearWorldInvite(ClientId);
 		pContext->SendChatTarget(ClientId, "World invitation declined.");
@@ -1828,9 +1905,13 @@ void CMultiWorldGameServer::ConWorldInviteResponse(IConsole::IResult *pResult, v
 		}
 		return;
 	}
-	if(str_comp_nocase(pAction, "accept") != 0)
+	const CWorld *pTargetWorld = pSelf->FindWorld(Invite.m_WorldId);
+	if(!Invite.m_AdminInvite && pTargetWorld && !pTargetWorld->m_AllowPlayerInvites)
 	{
-		pContext->SendChatTarget(ClientId, "Usage: /worldinvite accept or /worldinvite decline");
+		pSelf->ClearWorldInvite(ClientId);
+		pContext->SendChatTarget(ClientId, "Player invitations are now disabled in that world.");
+		if(pSelf->Player(Invite.m_InviterId))
+			pSelf->ContextForClient(Invite.m_InviterId)->SendChatTarget(Invite.m_InviterId, "Your world invitation could not be accepted because player invitations were disabled.");
 		return;
 	}
 
