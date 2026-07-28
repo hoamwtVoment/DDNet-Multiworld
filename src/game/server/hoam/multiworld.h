@@ -86,6 +86,7 @@ class CMultiWorldGameServer final : public IGameServer
 	std::shared_ptr<IMap> m_pPreviousMainMap;
 	std::vector<int> m_vActiveWorldIds;
 	std::array<int, MAX_CLIENTS> m_aClientWorldIds{};
+	std::array<int, MAX_CLIENTS> m_aLastEnteredWorldIds{};
 	std::array<EReconnectFeedback, MAX_CLIENTS> m_aReconnectFeedback{};
 	std::array<int, MAX_CLIENTS> m_aReconnectFeedbackWorld{};
 	std::array<CWorldInvite, MAX_CLIENTS> m_aWorldInvites{};

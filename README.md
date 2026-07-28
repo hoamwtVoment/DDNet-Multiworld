@@ -232,6 +232,7 @@ ENTER 对普通玩家可用。RELOAD 和 DELETE 会在执行时检查玩家是�
 - 普通公屏只发送给同一世界。
 - `/global` 发送给所有世界，可由 `sv_world_allow_global_chat` 控制。
 - 私聊默认允许跨世界，可由 `sv_world_allow_cross_whisper` 控制。
+- 玩家切换进入一个本地世界时，只有该世界内的玩家会看到与原版 `joined the game` 一致的加入提示。
 - 禁止跨世界私聊时，发送者会收到目标玩家所在世界和不可发送的 feedback。
 
 ### Spectator 信息

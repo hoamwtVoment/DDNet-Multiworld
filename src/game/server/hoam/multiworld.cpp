@@ -120,6 +120,7 @@ CMultiWorldGameServer::CMultiWorldGameServer()
 	MainWorld.m_Config = g_Config;
 	m_Worlds.emplace(0, std::move(MainWorld));
 	m_aClientWorldIds.fill(0);
+	m_aLastEnteredWorldIds.fill(-1);
 	m_aReconnectFeedback.fill(EReconnectFeedback::NONE);
 	m_aReconnectFeedbackWorld.fill(0);
 	m_aExpandedWorldVoteIds.fill(-1);
@@ -1599,9 +1600,24 @@ void CMultiWorldGameServer::OnClientConnected(int ClientId, void *pPersistentDat
 void CMultiWorldGameServer::OnClientEnter(int ClientId)
 {
 	CGameContext *pContext = ContextForClient(ClientId);
+	const int WorldId = pContext->WorldId();
+	const bool ChangedWorld = m_aLastEnteredWorldIds[ClientId] >= 0 && m_aLastEnteredWorldIds[ClientId] != WorldId;
 	{
-		CActiveWorldScope Scope(this, pContext->WorldId());
+		CActiveWorldScope Scope(this, WorldId);
 		pContext->OnClientEnter(ClientId);
+	}
+	if(pContext->PlayerExists(ClientId))
+	{
+		if(ChangedWorld)
+		{
+			char aBuf[512];
+			str_format(aBuf, sizeof(aBuf), "'%s' entered and joined the game", Server()->ClientName(ClientId));
+			// Sixup clients receive their native join notification through
+			// Sv_ClientInfo. The stock six protocol needs the equivalent chat
+			// message because the global client ID was already known there.
+			pContext->SendChat(-1, TEAM_ALL, aBuf, -1, CGameContext::FLAG_SIX);
+		}
+		m_aLastEnteredWorldIds[ClientId] = WorldId;
 	}
 	if(GlobalVoteActive() && pContext != Context(0))
 	{
@@ -1670,6 +1686,7 @@ void CMultiWorldGameServer::OnClientDrop(int ClientId, const char *pReason)
 		pContext->OnClientDrop(ClientId, pReason);
 	}
 	m_aClientWorldIds[ClientId] = 0;
+	m_aLastEnteredWorldIds[ClientId] = -1;
 	m_aExpandedWorldVoteIds[ClientId] = -1;
 	RefreshWorldVoteMenus();
 }
