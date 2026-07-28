@@ -1,6 +1,8 @@
 #ifndef GAME_SERVER_HOAM_MULTIWORLD_H
 #define GAME_SERVER_HOAM_MULTIWORLD_H
 
+#include "world_tasks.h"
+
 #include "../gamecontext.h"
 
 #include <engine/shared/config.h>
@@ -38,6 +40,7 @@ class CMultiWorldGameServer final : public IGameServer
 		std::string m_RedirectName;
 		std::unique_ptr<CGameContext> m_pGame;
 		CConfig m_Config;
+		std::uint64_t m_TaskGeneration = 0;
 		bool m_Initialized = false;
 		bool m_Sleeping = false;
 		bool m_IsRedirect = false;
@@ -91,6 +94,7 @@ class CMultiWorldGameServer final : public IGameServer
 	IAntibot *m_pAntibot = nullptr;
 
 	std::map<int, CWorld> m_Worlds;
+	CWorldTaskQueue m_WorldTasks;
 	std::map<std::string, CReconnectState> m_ReconnectStates;
 	std::map<int, std::string> m_PendingMapChanges;
 	std::map<int, bool> m_PendingWorldRemovals;
@@ -105,6 +109,7 @@ class CMultiWorldGameServer final : public IGameServer
 	std::array<int, MAX_CLIENTS> m_aExpandedWorldVoteIds{};
 	std::vector<CAntibotWorldLayout> m_vAntibotWorldLayouts;
 	int m_AntibotNextMapY = 0;
+	std::uint64_t m_NextWorldTaskGeneration = 1;
 	bool m_Initialized = false;
 	bool m_MainWorldOnlyReload = false;
 	static thread_local const CMultiWorldGameServer *ms_pActiveMultiWorld;
@@ -131,6 +136,9 @@ class CMultiWorldGameServer final : public IGameServer
 	const CGameContext *ContextForClient(int ClientId) const;
 	bool InitializeWorld(CWorld &World);
 	void ShutdownWorld(CWorld &World);
+	void BeginWorldTaskGeneration(CWorld &World);
+	void InvalidateWorldTasks(CWorld &World);
+	void ProcessCompletedWorldTasks();
 	int NextWorldId() const;
 	bool AddWorld(int WorldId, const char *pMapName, int MaxPlayers);
 	bool AddRedirectWorld(int Port, int WorldId, const char *pDisplayName);
@@ -204,6 +212,7 @@ public:
 	void CastGlobalVote(const CNetMsg_Cl_Vote *pMsg, int ClientId);
 	void OnGlobalVoteClientDrop(int ClientId);
 	bool SpectatePlayer(int ClientId, int DelayMinutes);
+	bool QueueWorldTask(int WorldId, CWorldTaskQueue::FWorker Worker);
 
 	void OnInit(const void *pPersistentData) override;
 	void OnConsoleInit() override;

@@ -171,6 +171,7 @@ bool CMultiWorldGameServer::InitializeWorld(CWorld &World)
 {
 	if(World.m_IsRedirect)
 		return true;
+	BeginWorldTaskGeneration(World);
 	if(World.m_Id == 0)
 	{
 		World.m_MapName = World.m_pGame->Map()->FullName();
@@ -199,10 +200,12 @@ bool CMultiWorldGameServer::InitializeWorld(CWorld &World)
 		char aBuf[256];
 		str_format(aBuf, sizeof(aBuf), "failed to load map '%s' for world %d", World.m_MapName.c_str(), World.m_Id);
 		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", aBuf);
+		InvalidateWorldTasks(World);
 		return false;
 	}
 	if(!static_cast<CServer *>(m_pServer)->RegisterWorldMap(World.m_Id, World.m_pGame->Map()))
 	{
+		InvalidateWorldTasks(World);
 		return false;
 	}
 
@@ -214,6 +217,7 @@ bool CMultiWorldGameServer::InitializeWorld(CWorld &World)
 
 void CMultiWorldGameServer::ShutdownWorld(CWorld &World)
 {
+	InvalidateWorldTasks(World);
 	if(World.m_IsRedirect || !World.m_Initialized)
 		return;
 	CActiveWorldScope Scope(this, World.m_Id);
@@ -221,6 +225,43 @@ void CMultiWorldGameServer::ShutdownWorld(CWorld &World)
 	World.m_Initialized = false;
 	if(World.m_Id != 0)
 		static_cast<CServer *>(m_pServer)->UnregisterWorldMap(World.m_Id);
+}
+
+void CMultiWorldGameServer::BeginWorldTaskGeneration(CWorld &World)
+{
+	if(World.m_TaskGeneration != 0)
+		return;
+	World.m_TaskGeneration = m_NextWorldTaskGeneration++;
+	if(m_NextWorldTaskGeneration == 0)
+		m_NextWorldTaskGeneration = 1;
+}
+
+void CMultiWorldGameServer::InvalidateWorldTasks(CWorld &World)
+{
+	if(World.m_TaskGeneration == 0)
+		return;
+	m_WorldTasks.Cancel({World.m_Id, World.m_TaskGeneration});
+	World.m_TaskGeneration = 0;
+}
+
+void CMultiWorldGameServer::ProcessCompletedWorldTasks()
+{
+	static constexpr std::size_t MAX_COMPLETIONS_PER_TICK = 64;
+	for(CWorldTaskQueue::CCompleted &Completed : m_WorldTasks.TakeCompleted(MAX_COMPLETIONS_PER_TICK))
+	{
+		CWorld *pWorld = FindWorld(Completed.m_Token.m_WorldId);
+		if(!pWorld ||
+			!pWorld->m_Initialized ||
+			pWorld->m_IsRedirect ||
+			pWorld->m_TaskGeneration != Completed.m_Token.m_Generation ||
+			!Completed.m_MainThread)
+		{
+			continue;
+		}
+
+		CActiveWorldScope Scope(this, pWorld->m_Id);
+		Completed.m_MainThread(*pWorld->m_pGame);
+	}
 }
 
 int CMultiWorldGameServer::NextWorldId() const
@@ -251,8 +292,10 @@ bool CMultiWorldGameServer::AddWorld(int WorldId, const char *pMapName, int MaxP
 	auto [It, Inserted] = m_Worlds.emplace(WorldId, std::move(World));
 	if(!Inserted)
 		return false;
+	BeginWorldTaskGeneration(It->second);
 	if(m_Initialized && !InitializeWorld(It->second))
 	{
+		InvalidateWorldTasks(It->second);
 		m_Worlds.erase(It);
 		return false;
 	}
@@ -271,7 +314,10 @@ bool CMultiWorldGameServer::AddRedirectWorld(int Port, int WorldId, const char *
 	World.m_RedirectPort = Port;
 	World.m_RedirectName = pDisplayName;
 	World.m_Config = GameConfig();
-	m_Worlds.emplace(WorldId, std::move(World));
+	auto [It, Inserted] = m_Worlds.emplace(WorldId, std::move(World));
+	if(!Inserted)
+		return false;
+	BeginWorldTaskGeneration(It->second);
 	RefreshWorldVoteMenus();
 	return true;
 }
@@ -366,7 +412,10 @@ bool CMultiWorldGameServer::SetWorldMap(int WorldId, const char *pMapName)
 	pWorld->m_pGame = std::make_unique<CGameContext>();
 	pWorld->m_Config = WorldConfig;
 	pWorld->m_pGame->SetMultiWorldContext(this, WorldId, false, m_pServer, m_pConfigManager, &pWorld->m_Config, m_pConsole, m_pEngine, m_pStorage, m_pAntibot);
+	BeginWorldTaskGeneration(*pWorld);
 	const bool Initialized = !m_Initialized || InitializeWorld(*pWorld);
+	if(!Initialized)
+		InvalidateWorldTasks(*pWorld);
 
 	auto *pServer = static_cast<CServer *>(m_pServer);
 	for(const int ClientId : vClients)
@@ -493,6 +542,13 @@ void CMultiWorldGameServer::SendPerformanceStats(int ClientId, int WorldId)
 		WorldPlayerCount(WorldId),
 		pWorld->m_MaxPlayers,
 		pWorld->m_pGame->m_World.NumEntities());
+	SendLine(aBuf);
+
+	const CWorldTaskQueue::CStats TaskStats = m_WorldTasks.Stats({WorldId, pWorld->m_TaskGeneration});
+	str_format(aBuf, sizeof(aBuf), "Async tasks: active=%llu ready=%llu generation=%llu",
+		(unsigned long long)TaskStats.m_Active,
+		(unsigned long long)TaskStats.m_Ready,
+		(unsigned long long)pWorld->m_TaskGeneration);
 	SendLine(aBuf);
 
 	const double CurrentTick = pWorld->m_Sleeping ? 0.0 : Milliseconds(pWorld->m_TickTimes.Latest());
@@ -1352,6 +1408,7 @@ void CMultiWorldGameServer::OnInit(const void *pPersistentData)
 {
 	const bool MainWorldOnlyReload = pPersistentData && m_MainWorldOnlyReload;
 	CWorld &Main = m_Worlds.at(0);
+	BeginWorldTaskGeneration(Main);
 	{
 		CActiveWorldScope Scope(this, 0);
 		Main.m_pGame->OnInit(pPersistentData);
@@ -1457,12 +1514,13 @@ void CMultiWorldGameServer::OnShutdown(void *pPersistentData)
 			Known.reset();
 		for(auto It = m_Worlds.rbegin(); It != m_Worlds.rend(); ++It)
 		{
-			if(It->first == 0 || !It->second.m_Initialized)
+			if(It->first == 0)
 				continue;
 			ShutdownWorld(It->second);
 		}
 	}
 	CWorld &Main = m_Worlds.at(0);
+	InvalidateWorldTasks(Main);
 	if(Main.m_Initialized)
 	{
 		CActiveWorldScope Scope(this, 0);
@@ -1475,6 +1533,7 @@ void CMultiWorldGameServer::OnShutdown(void *pPersistentData)
 
 void CMultiWorldGameServer::OnTick()
 {
+	ProcessCompletedWorldTasks();
 	ExpireWorldInvites();
 	ExpireReconnectStates();
 
@@ -1534,6 +1593,15 @@ void CMultiWorldGameServer::OnTick()
 
 	if(SleepStateChanged)
 		RefreshWorldVoteMenus();
+}
+
+bool CMultiWorldGameServer::QueueWorldTask(int WorldId, CWorldTaskQueue::FWorker Worker)
+{
+	CWorld *pWorld = FindWorld(WorldId);
+	if(!pWorld || !pWorld->m_Initialized || pWorld->m_IsRedirect || pWorld->m_TaskGeneration == 0)
+		return false;
+	const CConfig &Config = WorldId == 0 ? g_Config : pWorld->m_Config;
+	return m_WorldTasks.Submit(m_pEngine, {WorldId, pWorld->m_TaskGeneration}, Config, std::move(Worker));
 }
 
 void CMultiWorldGameServer::OnSnap(int ClientId, bool GlobalSnap, bool RecordingDemo)

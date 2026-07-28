@@ -2167,10 +2167,12 @@ if(SERVER)
     gamemodes/mod.h
     gameworld.cpp
     gameworld.h
-    interactions.cpp
-    interactions.h
     hoam/multiworld.cpp
     hoam/multiworld.h
+    hoam/world_tasks.cpp
+    hoam/world_tasks.h
+    interactions.cpp
+    interactions.h
     mutes.cpp
     player.cpp
     player.h

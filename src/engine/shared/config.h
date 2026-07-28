@@ -69,6 +69,25 @@ CConfig *SetGameConfig(CConfig *pConfig);
 CConfig &GameConfig();
 void *ResolveConfigVariable(void *pVariable, int Flags);
 
+class CGameConfigScope
+{
+	CConfig *m_pPrevious;
+
+public:
+	explicit CGameConfigScope(CConfig *pConfig) :
+		m_pPrevious(SetGameConfig(pConfig))
+	{
+	}
+
+	~CGameConfigScope()
+	{
+		SetGameConfig(m_pPrevious);
+	}
+
+	CGameConfigScope(const CGameConfigScope &) = delete;
+	CGameConfigScope &operator=(const CGameConfigScope &) = delete;
+};
+
 /**
  * The default values of all config variables in @link CConfig @endlink.
  */
