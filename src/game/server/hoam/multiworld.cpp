@@ -1336,7 +1336,7 @@ void CMultiWorldGameServer::OnConsoleInit()
 	pMain->SetMultiWorldContext(this, 0, true, m_pServer, m_pConfigManager, m_pConsole, m_pEngine, m_pStorage, m_pAntibot);
 	pMain->OnConsoleInit();
 
-	Console()->Register("world_add", "?s[map] ?i[max players]", CFGFLAG_SERVER, ConWorldAdd, this, "Create an isolated world with the smallest available ID; omitted map uses the main map");
+	Console()->Register("world_add", "?s[world id or map] ?s[map or max players] ?i[max players]", CFGFLAG_SERVER, ConWorldAdd, this, "Create an isolated world; the optional world ID goes first, otherwise the smallest available ID is used");
 	Console()->Register("world_addredirect", "i[port] i[world id] r[display name]", CFGFLAG_SERVER, ConWorldAddRedirect, this, "Create a world entry that redirects players to another port");
 	Console()->Register("world_remove", "i[world id] ?i[force]", CFGFLAG_SERVER, ConWorldRemove, this, "Remove a world and move its players to world 0; force allows removing world 0 for crash testing");
 	Console()->Register("world_list", "", CFGFLAG_SERVER, ConWorldList, this, "List all worlds");
@@ -1739,9 +1739,32 @@ void CMultiWorldGameServer::OnUpdatePlayerServerInfo(CJsonWriter *pJsonWriter, i
 void CMultiWorldGameServer::ConWorldAdd(IConsole::IResult *pResult, void *pUserData)
 {
 	auto *pSelf = static_cast<CMultiWorldGameServer *>(pUserData);
-	const int WorldId = pSelf->NextWorldId();
-	const char *pMap = pResult->NumArguments() > 0 ? pResult->GetString(0) : "";
-	const int MaxPlayers = pResult->NumArguments() > 1 ? pResult->GetInteger(1) : g_Config.m_SvMaxClients;
+	int WorldId = pSelf->NextWorldId();
+	const char *pMap = "";
+	int MaxPlayers = g_Config.m_SvMaxClients;
+
+	if(pResult->NumArguments() > 0)
+	{
+		int ExplicitWorldId;
+		if(str_toint(pResult->GetString(0), &ExplicitWorldId))
+		{
+			WorldId = ExplicitWorldId;
+			if(pResult->NumArguments() > 1)
+				pMap = pResult->GetString(1);
+			if(pResult->NumArguments() > 2)
+				MaxPlayers = pResult->GetInteger(2);
+		}
+		else
+		{
+			pMap = pResult->GetString(0);
+			if(pResult->NumArguments() > 2 || (pResult->NumArguments() > 1 && !str_toint(pResult->GetString(1), &MaxPlayers)))
+			{
+				pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "usage: world_add ?[world id] ?[map] ?[max players]");
+				return;
+			}
+		}
+	}
+
 	if(!pSelf->AddWorld(WorldId, pMap, MaxPlayers))
 		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "failed to add world");
 	else
