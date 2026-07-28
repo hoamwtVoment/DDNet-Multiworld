@@ -2273,6 +2273,24 @@ if(SERVER)
       PROPERTY OUTPUT_NAME ${SERVER_EXECUTABLE}
   )
   target_link_libraries(game-server ${LIBS_SERVER})
+  if(TARGET_OS STREQUAL "windows")
+    set(SERVER_RUNTIME_FILES
+      ${CRASHDUMP_COPY_FILES}
+      ${CURL_COPY_FILES}
+      ${SQLite3_COPY_FILES}
+      ${SSP_COPY_FILES}
+      ${WEBSOCKETS_COPY_FILES}
+    )
+    list(REMOVE_DUPLICATES SERVER_RUNTIME_FILES)
+    foreach(runtime_file ${SERVER_RUNTIME_FILES})
+      get_filename_component(runtime_file_absolute "${runtime_file}" ABSOLUTE BASE_DIR "${PROJECT_SOURCE_DIR}")
+      add_custom_command(TARGET game-server POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+          "${runtime_file_absolute}"
+          "$<TARGET_FILE_DIR:game-server>"
+      )
+    endforeach()
+  endif()
   list(APPEND TARGETS_OWN game-server)
   list(APPEND TARGETS_LINK game-server)
 

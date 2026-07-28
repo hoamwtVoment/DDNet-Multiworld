@@ -38,4 +38,14 @@ if(CURL_FOUND)
   else()
     set(CURL_COPY_FILES)
   endif()
+  if(CURL_BUNDLED AND TARGET_OS STREQUAL "windows")
+    list(APPEND CURL_COPY_FILES
+      "ddnet-libs/opus/${LIB_DIR}/libwinpthread-1.dll"
+    )
+    if(TARGET_BITS EQUAL 32)
+      list(APPEND CURL_COPY_FILES
+        "ddnet-libs/sdl/${LIB_DIR}/libgcc_s_dw2-1.dll"
+      )
+    endif()
+  endif()
 endif()
