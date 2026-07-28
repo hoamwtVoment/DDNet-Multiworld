@@ -262,6 +262,8 @@ sv_world_reconnect_timeout 300
 
 没有玩家、没有有效待重连玩家且没有活动投票的本地世界会自动休眠。休眠世界不执行常规 Tick、Snap 和 antibot 世界扫描，投票菜单及 `world_info` 会显示其状态。
 
+Antibot ABI 的 `CAntibotRoundData` 只有一个 `m_Map`。服务端会以 world 0 为基础，把实际有连接的其他本地世界静态碰撞图拼成彼此隔离的虚拟 atlas，并将各世界角色坐标平移到对应区域。因此玩家 ID 仍然全服共用，但不同地图的角色不会被 Antibot 使用 world 0 的碰撞图解释；从未激活的空子世界不会占用 atlas 空间。
+
 使用：
 
 ```text

@@ -1,5 +1,6 @@
 #include "multiworld.h"
 
+#include <base/dbg.h>
 #include <base/log.h>
 #include <base/mem.h>
 #include <base/secure.h>
@@ -20,6 +21,8 @@
 #include "../player.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <limits>
 
 namespace
 {
@@ -1782,6 +1785,124 @@ void CMultiWorldGameServer::TeehistorianRecordTeamFinish(int TeamId, int TimeTic
 void CMultiWorldGameServer::TeehistorianRecordAuthLogin(int ClientId, int Level, const char *pAuthName) { ContextForClient(ClientId)->TeehistorianRecordAuthLogin(ClientId, Level, pAuthName); }
 void CMultiWorldGameServer::FillAntibot(CAntibotRoundData *pData)
 {
+	static constexpr int ANTIBOT_WORLD_GAP_TILES = 128;
+
+	// The external antibot ABI exposes exactly one map. Build an ABI-compatible
+	// virtual atlas and place every active local world in a separate vertical
+	// region. Character positions are translated into their world's region
+	// below, so collision lookups never use another world's map.
+	if(!pData->m_Map.m_pTiles)
+	{
+		m_vAntibotWorldLayouts.clear();
+		m_AntibotNextMapY = 0;
+	}
+
+	bool RebuildMap = pData->m_Map.m_pTiles == nullptr;
+	for(const auto &[WorldId, World] : m_Worlds)
+	{
+		if(World.m_IsRedirect || !World.m_Initialized || !World.m_pGame)
+			continue;
+
+		bool HasClient = false;
+		for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
+		{
+			if(m_aClientWorldIds[ClientId] == WorldId && !Server()->ClientSlotEmpty(ClientId))
+			{
+				HasClient = true;
+				break;
+			}
+		}
+		// Keep world 0 as the stable base map, matching the stock antibot
+		// behavior. Additional empty worlds are not added to the atlas.
+		if(WorldId != 0 && !HasClient)
+			continue;
+
+		const int MapWidth = World.m_pGame->Collision()->GetWidth();
+		const int MapHeight = World.m_pGame->Collision()->GetHeight();
+		auto LayoutIt = std::find_if(m_vAntibotWorldLayouts.begin(), m_vAntibotWorldLayouts.end(), [WorldId](const CAntibotWorldLayout &Layout) {
+			return Layout.m_WorldId == WorldId;
+		});
+		if(LayoutIt == m_vAntibotWorldLayouts.end())
+		{
+			CAntibotWorldLayout Layout;
+			Layout.m_WorldId = WorldId;
+			Layout.m_pMap = World.m_pGame->Map();
+			Layout.m_MapWidth = MapWidth;
+			Layout.m_MapHeight = MapHeight;
+			Layout.m_ReservedWidth = MapWidth;
+			Layout.m_ReservedHeight = MapHeight;
+			Layout.m_OffsetY = m_AntibotNextMapY;
+			m_AntibotNextMapY += MapHeight + ANTIBOT_WORLD_GAP_TILES;
+			m_vAntibotWorldLayouts.push_back(Layout);
+			RebuildMap = true;
+		}
+		else
+		{
+			if(MapWidth > LayoutIt->m_ReservedWidth || MapHeight > LayoutIt->m_ReservedHeight)
+			{
+				// Append a larger replacement region instead of moving any
+				// other world's coordinates while players are active.
+				LayoutIt->m_OffsetY = m_AntibotNextMapY;
+				LayoutIt->m_ReservedWidth = MapWidth;
+				LayoutIt->m_ReservedHeight = MapHeight;
+				m_AntibotNextMapY += MapHeight + ANTIBOT_WORLD_GAP_TILES;
+				RebuildMap = true;
+			}
+			if(LayoutIt->m_pMap != World.m_pGame->Map() ||
+				LayoutIt->m_MapWidth != MapWidth ||
+				LayoutIt->m_MapHeight != MapHeight)
+			{
+				LayoutIt->m_pMap = World.m_pGame->Map();
+				LayoutIt->m_MapWidth = MapWidth;
+				LayoutIt->m_MapHeight = MapHeight;
+				RebuildMap = true;
+			}
+		}
+	}
+
+	int AtlasWidth = 0;
+	for(const CAntibotWorldLayout &Layout : m_vAntibotWorldLayouts)
+		AtlasWidth = std::max(AtlasWidth, Layout.m_ReservedWidth);
+	const int AtlasHeight = std::max(0, m_AntibotNextMapY - ANTIBOT_WORLD_GAP_TILES);
+	if(pData->m_Map.m_Width != AtlasWidth || pData->m_Map.m_Height != AtlasHeight)
+		RebuildMap = true;
+
+	if(RebuildMap)
+	{
+		free(pData->m_Map.m_pTiles);
+		pData->m_Map.m_pTiles = nullptr;
+		pData->m_Map.m_Width = AtlasWidth;
+		pData->m_Map.m_Height = AtlasHeight;
+
+		if(AtlasWidth > 0 && AtlasHeight > 0)
+		{
+			dbg_assert(AtlasHeight <= std::numeric_limits<int>::max() / AtlasWidth, "antibot world atlas is too large");
+			const size_t AtlasSize = (size_t)AtlasWidth * AtlasHeight;
+			pData->m_Map.m_pTiles = static_cast<unsigned char *>(malloc(AtlasSize));
+			dbg_assert(pData->m_Map.m_pTiles != nullptr, "failed to allocate antibot world atlas");
+			mem_zero(pData->m_Map.m_pTiles, AtlasSize);
+
+			for(const CAntibotWorldLayout &Layout : m_vAntibotWorldLayouts)
+			{
+				CWorld *pWorld = FindWorld(Layout.m_WorldId);
+				if(!pWorld || !pWorld->m_Initialized || !pWorld->m_pGame ||
+					pWorld->m_pGame->Map() != Layout.m_pMap)
+					continue;
+
+				CAntibotMapData LocalMap{};
+				pWorld->m_pGame->Collision()->FillAntibot(&LocalMap);
+				for(int Y = 0; Y < LocalMap.m_Height; Y++)
+				{
+					mem_copy(
+						pData->m_Map.m_pTiles + (size_t)(Layout.m_OffsetY + Y) * AtlasWidth,
+						LocalMap.m_pTiles + (size_t)Y * LocalMap.m_Width,
+						LocalMap.m_Width);
+				}
+				free(LocalMap.m_pTiles);
+			}
+		}
+	}
+
 	Context(0)->FillAntibot(pData);
 	for(auto &[WorldId, World] : m_Worlds)
 	{
@@ -1792,6 +1913,19 @@ void CMultiWorldGameServer::FillAntibot(CAntibotRoundData *pData)
 			if(World.m_pGame->m_apPlayers[ClientId])
 				World.m_pGame->FillAntibotCharacter(ClientId, &pData->m_aCharacters[ClientId]);
 		}
+	}
+
+	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
+	{
+		CAntibotCharacterData &Character = pData->m_aCharacters[ClientId];
+		if(!Character.m_Alive)
+			continue;
+		const int WorldId = m_aClientWorldIds[ClientId];
+		const auto LayoutIt = std::find_if(m_vAntibotWorldLayouts.begin(), m_vAntibotWorldLayouts.end(), [WorldId](const CAntibotWorldLayout &Layout) {
+			return Layout.m_WorldId == WorldId;
+		});
+		if(LayoutIt != m_vAntibotWorldLayouts.end())
+			Character.m_Pos.y += LayoutIt->m_OffsetY * 32.0f;
 	}
 }
 void CMultiWorldGameServer::OnUpdatePlayerServerInfo(CJsonWriter *pJsonWriter, int ClientId) { ContextForClient(ClientId)->OnUpdatePlayerServerInfo(pJsonWriter, ClientId); }

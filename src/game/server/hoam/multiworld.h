@@ -64,6 +64,17 @@ class CMultiWorldGameServer final : public IGameServer
 		bool m_AdminInvite = false;
 	};
 
+	struct CAntibotWorldLayout
+	{
+		int m_WorldId = 0;
+		const IMap *m_pMap = nullptr;
+		int m_MapWidth = 0;
+		int m_MapHeight = 0;
+		int m_ReservedWidth = 0;
+		int m_ReservedHeight = 0;
+		int m_OffsetY = 0;
+	};
+
 	enum class EReconnectFeedback
 	{
 		NONE,
@@ -92,6 +103,8 @@ class CMultiWorldGameServer final : public IGameServer
 	std::array<CWorldInvite, MAX_CLIENTS> m_aWorldInvites{};
 	std::array<std::bitset<MAX_CLIENTS>, MAX_CLIENTS> m_aSixupRemoteKnown{};
 	std::array<int, MAX_CLIENTS> m_aExpandedWorldVoteIds{};
+	std::vector<CAntibotWorldLayout> m_vAntibotWorldLayouts;
+	int m_AntibotNextMapY = 0;
 	int m_ActiveWorldId = -1;
 	bool m_Initialized = false;
 	bool m_MainWorldOnlyReload = false;
