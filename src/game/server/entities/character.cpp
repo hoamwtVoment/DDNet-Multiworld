@@ -468,7 +468,7 @@ void CCharacter::FireWeapon()
 		FullAuto = true;
 
 	// don't fire hammer when player is deep and sv_deepfly is disabled
-	if(!g_Config.m_SvDeepfly && m_Core.m_ActiveWeapon == WEAPON_HAMMER && m_Core.m_DeepFrozen)
+	if(!GameConfig().m_SvDeepfly && m_Core.m_ActiveWeapon == WEAPON_HAMMER && m_Core.m_DeepFrozen)
 		return;
 
 	// check if we gonna fire
@@ -802,12 +802,12 @@ void CCharacter::PreTick()
 	Antibot()->OnCharacterTick(m_pPlayer->GetCid());
 
 	m_Core.m_Input = m_Input;
-	m_Core.Tick(true, !g_Config.m_SvNoWeakHook);
+	m_Core.Tick(true, !GameConfig().m_SvNoWeakHook);
 }
 
 void CCharacter::Tick()
 {
-	if(g_Config.m_SvNoWeakHook)
+	if(GameConfig().m_SvNoWeakHook)
 	{
 		if(m_Paused)
 			return;
@@ -1180,7 +1180,7 @@ void CCharacter::SnapCharacter(int SnappingClient, int Id)
 		Character.m_AmmoCount = AmmoCount;
 
 		if(m_FreezeTime > 0 || m_Core.m_DeepFrozen)
-			Character.m_AmmoCount = m_Core.m_FreezeStart + g_Config.m_SvFreezeDelay * Server()->TickSpeed();
+			Character.m_AmmoCount = m_Core.m_FreezeStart + GameConfig().m_SvFreezeDelay * Server()->TickSpeed();
 		else if(Weapon == WEAPON_NINJA)
 			Character.m_AmmoCount = m_Core.m_Ninja.m_ActivationTick + g_pData->m_Weapons.m_Ninja.m_Duration * Server()->TickSpeed() / 1000;
 
@@ -1924,7 +1924,7 @@ void CCharacter::HandleTiles(int Index)
 
 		m_StartTime -= (Minutes * 60 + Seconds) * Server()->TickSpeed();
 
-		if((g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO || (Team != TEAM_FLOCK && !Teams()->TeamFlock(Team))) && Team != TEAM_SUPER)
+		if((GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO || (Team != TEAM_FLOCK && !Teams()->TeamFlock(Team))) && Team != TEAM_SUPER)
 		{
 			for(int i = 0; i < MAX_CLIENTS; i++)
 			{
@@ -1950,7 +1950,7 @@ void CCharacter::HandleTiles(int Index)
 		if(m_StartTime > Server()->Tick())
 			m_StartTime = Server()->Tick();
 
-		if((g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO || (Team != TEAM_FLOCK && !Teams()->TeamFlock(Team))) && Team != TEAM_SUPER)
+		if((GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO || (Team != TEAM_FLOCK && !Teams()->TeamFlock(Team))) && Team != TEAM_SUPER)
 		{
 			for(int i = 0; i < MAX_CLIENTS; i++)
 			{
@@ -1978,17 +1978,17 @@ void CCharacter::HandleTiles(int Index)
 	}
 
 	int z = Collision()->IsTeleport(MapIndex);
-	if(!g_Config.m_SvOldTeleportHook && !g_Config.m_SvOldTeleportWeapons && z && !Collision()->TeleOuts(z - 1).empty())
+	if(!GameConfig().m_SvOldTeleportHook && !GameConfig().m_SvOldTeleportWeapons && z && !Collision()->TeleOuts(z - 1).empty())
 	{
 		if(m_Core.m_Super || m_Core.m_Invincible)
 			return;
 		int TeleOut = GameWorld()->m_Core.RandomOr0(Collision()->TeleOuts(z - 1).size());
 		m_Core.m_Pos = Collision()->TeleOuts(z - 1)[TeleOut];
-		if(!g_Config.m_SvTeleportHoldHook)
+		if(!GameConfig().m_SvTeleportHoldHook)
 		{
 			ResetHook();
 		}
-		if(g_Config.m_SvTeleportLoseWeapons)
+		if(GameConfig().m_SvTeleportLoseWeapons)
 			ResetPickups();
 		return;
 	}
@@ -1999,16 +1999,16 @@ void CCharacter::HandleTiles(int Index)
 			return;
 		int TeleOut = GameWorld()->m_Core.RandomOr0(Collision()->TeleOuts(EvilTeleport - 1).size());
 		m_Core.m_Pos = Collision()->TeleOuts(EvilTeleport - 1)[TeleOut];
-		if(!g_Config.m_SvOldTeleportHook && !g_Config.m_SvOldTeleportWeapons)
+		if(!GameConfig().m_SvOldTeleportHook && !GameConfig().m_SvOldTeleportWeapons)
 		{
 			m_Core.m_Vel = vec2(0, 0);
 
-			if(!g_Config.m_SvTeleportHoldHook)
+			if(!GameConfig().m_SvTeleportHoldHook)
 			{
 				ResetHook();
 				GameWorld()->ReleaseHooked(GetPlayer()->GetCid());
 			}
-			if(g_Config.m_SvTeleportLoseWeapons)
+			if(GameConfig().m_SvTeleportLoseWeapons)
 			{
 				ResetPickups();
 			}
@@ -2028,7 +2028,7 @@ void CCharacter::HandleTiles(int Index)
 				m_Core.m_Pos = Collision()->TeleCheckOuts(k)[TeleOut];
 				m_Core.m_Vel = vec2(0, 0);
 
-				if(!g_Config.m_SvTeleportHoldHook)
+				if(!GameConfig().m_SvTeleportHoldHook)
 				{
 					ResetHook();
 					GameWorld()->ReleaseHooked(GetPlayer()->GetCid());
@@ -2044,7 +2044,7 @@ void CCharacter::HandleTiles(int Index)
 			m_Core.m_Pos = SpawnPos;
 			m_Core.m_Vel = vec2(0, 0);
 
-			if(!g_Config.m_SvTeleportHoldHook)
+			if(!GameConfig().m_SvTeleportHoldHook)
 			{
 				ResetHook();
 				GameWorld()->ReleaseHooked(GetPlayer()->GetCid());
@@ -2064,7 +2064,7 @@ void CCharacter::HandleTiles(int Index)
 				int TeleOut = GameWorld()->m_Core.RandomOr0(Collision()->TeleCheckOuts(k).size());
 				m_Core.m_Pos = Collision()->TeleCheckOuts(k)[TeleOut];
 
-				if(!g_Config.m_SvTeleportHoldHook)
+				if(!GameConfig().m_SvTeleportHoldHook)
 				{
 					ResetHook();
 				}
@@ -2078,7 +2078,7 @@ void CCharacter::HandleTiles(int Index)
 		{
 			m_Core.m_Pos = SpawnPos;
 
-			if(!g_Config.m_SvTeleportHoldHook)
+			if(!GameConfig().m_SvTeleportHoldHook)
 			{
 				ResetHook();
 			}
@@ -2150,7 +2150,7 @@ void CCharacter::SetTeams(CGameTeams *pTeams)
 bool CCharacter::TrySetRescue(int RescueMode)
 {
 	bool Set = false;
-	if(g_Config.m_SvRescue || ((g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO || Team() > TEAM_FLOCK) && Teams()->IsValidTeamNumber(Team())))
+	if(g_Config.m_SvRescue || ((GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO || Team() > TEAM_FLOCK) && Teams()->IsValidTeamNumber(Team())))
 	{
 		// check for nearby health pickups (also freeze)
 		bool InHealthPickup = false;
@@ -2344,7 +2344,7 @@ bool CCharacter::Freeze(int Seconds)
 
 bool CCharacter::Freeze()
 {
-	return Freeze(g_Config.m_SvFreezeDelay);
+	return Freeze(GameConfig().m_SvFreezeDelay);
 }
 
 bool CCharacter::Unfreeze()
@@ -2459,8 +2459,8 @@ void CCharacter::DDRaceInit()
 	m_TeamBeforeSuper = 0;
 	m_Core.m_Id = GetPlayer()->GetCid();
 	m_TeleCheckpoint = 0;
-	m_Core.m_EndlessHook = g_Config.m_SvEndlessDrag;
-	if(g_Config.m_SvHit)
+	m_Core.m_EndlessHook = GameConfig().m_SvEndlessDrag;
+	if(GameConfig().m_SvHit)
 	{
 		m_Core.m_HammerHitDisabled = false;
 		m_Core.m_ShotgunHitDisabled = false;
@@ -2495,7 +2495,7 @@ void CCharacter::DDRaceInit()
 		}
 	}
 
-	if(g_Config.m_SvTeam == SV_TEAM_MANDATORY && Team == TEAM_FLOCK)
+	if(GameConfig().m_SvTeam == SV_TEAM_MANDATORY && Team == TEAM_FLOCK)
 	{
 		GameServer()->SendStartWarning(GetPlayer()->GetCid(), "Please join a team before you start");
 	}

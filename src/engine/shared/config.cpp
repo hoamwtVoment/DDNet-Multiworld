@@ -13,7 +13,39 @@
 #include <engine/shared/protocol.h>
 #include <engine/storage.h>
 
+#include <cstddef>
+
 CConfig g_Config;
+
+namespace
+{
+	thread_local CConfig *s_pGameConfig;
+}
+
+CConfig *GetGameConfig()
+{
+	return s_pGameConfig ? s_pGameConfig : &g_Config;
+}
+
+CConfig *SetGameConfig(CConfig *pConfig)
+{
+	CConfig *pPrevious = GetGameConfig();
+	s_pGameConfig = pConfig == &g_Config ? nullptr : pConfig;
+	return pPrevious;
+}
+
+CConfig &GameConfig()
+{
+	return *GetGameConfig();
+}
+
+void *ResolveConfigVariable(void *pVariable, int Flags)
+{
+	if((Flags & CFGFLAG_GAME) == 0 || GetGameConfig() == &g_Config)
+		return pVariable;
+	const std::ptrdiff_t Offset = static_cast<char *>(pVariable) - reinterpret_cast<char *>(&g_Config);
+	return reinterpret_cast<char *>(GetGameConfig()) + Offset;
+}
 
 // ----------------------- Config Variables
 
@@ -59,14 +91,14 @@ void SIntConfigVariable::CommandCallback(IConsole::IResult *pResult, void *pUser
 				Value = pData->m_Max;
 		}
 
-		*pData->m_pVariable = Value;
+		*pData->Variable() = Value;
 		if(pResult->m_ClientId != IConsole::CLIENT_ID_GAME)
 			pData->m_OldValue = Value;
 	}
 	else
 	{
 		char aBuf[32];
-		str_format(aBuf, sizeof(aBuf), "Value: %d", *pData->m_pVariable);
+		str_format(aBuf, sizeof(aBuf), "Value: %d", *pData->Variable());
 		pData->m_pConsole->Print(IConsole::OUTPUT_LEVEL_STANDARD, "config", aBuf);
 	}
 }
@@ -78,7 +110,7 @@ void SIntConfigVariable::Register()
 
 bool SIntConfigVariable::IsDefault() const
 {
-	return *m_pVariable == m_Default;
+	return *Variable() == m_Default;
 }
 
 void SIntConfigVariable::Serialize(char *pOut, size_t Size, int Value) const
@@ -88,7 +120,7 @@ void SIntConfigVariable::Serialize(char *pOut, size_t Size, int Value) const
 
 void SIntConfigVariable::Serialize(char *pOut, size_t Size) const
 {
-	Serialize(pOut, Size, *m_pVariable);
+	Serialize(pOut, Size, *Variable());
 }
 
 void SIntConfigVariable::SetValue(int Value)
@@ -107,7 +139,7 @@ void SIntConfigVariable::ResetToDefault()
 
 void SIntConfigVariable::ResetToOld()
 {
-	*m_pVariable = m_OldValue;
+	*Variable() = m_OldValue;
 }
 
 // -----
@@ -124,16 +156,16 @@ void SColorConfigVariable::CommandCallback(IConsole::IResult *pResult, void *pUs
 		const auto Color = pResult->GetColor(0, pData->m_DarkestLighting);
 		const unsigned Value = Color.Pack(pData->m_DarkestLighting, pData->m_Alpha);
 
-		*pData->m_pVariable = Value;
+		*pData->Variable() = Value;
 		if(pResult->m_ClientId != IConsole::CLIENT_ID_GAME)
 			pData->m_OldValue = Value;
 	}
 	else
 	{
-		str_format(aBuf, sizeof(aBuf), "Value: %u", *pData->m_pVariable);
+		str_format(aBuf, sizeof(aBuf), "Value: %u", *pData->Variable());
 		pData->m_pConsole->Print(IConsole::OUTPUT_LEVEL_STANDARD, "config", aBuf);
 
-		const ColorHSLA Hsla = ColorHSLA(*pData->m_pVariable, true).UnclampLighting(pData->m_DarkestLighting);
+		const ColorHSLA Hsla = ColorHSLA(*pData->Variable(), true).UnclampLighting(pData->m_DarkestLighting);
 		str_format(aBuf, sizeof(aBuf), "H: %d°, S: %d%%, L: %d%%", round_to_int(Hsla.h * 360), round_to_int(Hsla.s * 100), round_to_int(Hsla.l * 100));
 		pData->m_pConsole->Print(IConsole::OUTPUT_LEVEL_STANDARD, "config", aBuf);
 
@@ -156,7 +188,7 @@ void SColorConfigVariable::Register()
 
 bool SColorConfigVariable::IsDefault() const
 {
-	return *m_pVariable == m_Default;
+	return *Variable() == m_Default;
 }
 
 void SColorConfigVariable::Serialize(char *pOut, size_t Size, unsigned Value) const
@@ -166,7 +198,7 @@ void SColorConfigVariable::Serialize(char *pOut, size_t Size, unsigned Value) co
 
 void SColorConfigVariable::Serialize(char *pOut, size_t Size) const
 {
-	Serialize(pOut, Size, *m_pVariable);
+	Serialize(pOut, Size, *Variable());
 }
 
 void SColorConfigVariable::SetValue(unsigned Value)
@@ -185,7 +217,7 @@ void SColorConfigVariable::ResetToDefault()
 
 void SColorConfigVariable::ResetToOld()
 {
-	*m_pVariable = m_OldValue;
+	*Variable() = m_OldValue;
 }
 
 // -----
@@ -211,15 +243,15 @@ void SStringConfigVariable::CommandCallback(IConsole::IResult *pResult, void *pU
 			return;
 
 		const char *pString = pResult->GetString(0);
-		str_copy(pData->m_pStr, pString, pData->m_MaxSize);
+		str_copy(pData->String(), pString, pData->m_MaxSize);
 
 		if(pResult->m_ClientId != IConsole::CLIENT_ID_GAME)
-			str_copy(pData->m_pOldValue, pData->m_pStr, pData->m_MaxSize);
+			str_copy(pData->m_pOldValue, pData->String(), pData->m_MaxSize);
 	}
 	else
 	{
 		char aBuf[1024];
-		str_format(aBuf, sizeof(aBuf), "Value: %s", pData->m_pStr);
+		str_format(aBuf, sizeof(aBuf), "Value: %s", pData->String());
 		pData->m_pConsole->Print(IConsole::OUTPUT_LEVEL_STANDARD, "config", aBuf);
 	}
 }
@@ -231,7 +263,7 @@ void SStringConfigVariable::Register()
 
 bool SStringConfigVariable::IsDefault() const
 {
-	return str_comp(m_pStr, m_pDefault) == 0;
+	return str_comp(String(), m_pDefault) == 0;
 }
 
 void SStringConfigVariable::Serialize(char *pOut, size_t Size, const char *pValue) const
@@ -245,7 +277,7 @@ void SStringConfigVariable::Serialize(char *pOut, size_t Size, const char *pValu
 
 void SStringConfigVariable::Serialize(char *pOut, size_t Size) const
 {
-	Serialize(pOut, Size, m_pStr);
+	Serialize(pOut, Size, String());
 }
 
 void SStringConfigVariable::SetValue(const char *pValue)
@@ -264,7 +296,7 @@ void SStringConfigVariable::ResetToDefault()
 
 void SStringConfigVariable::ResetToOld()
 {
-	str_copy(m_pStr, m_pOldValue, m_MaxSize);
+	str_copy(String(), m_pOldValue, m_MaxSize);
 }
 
 // ----------------------- Config Manager
@@ -510,20 +542,20 @@ void CConfigManager::Con_Toggle(IConsole::IResult *pResult, void *pUserData)
 		if(pVariable->m_Type == SConfigVariable::VAR_INT)
 		{
 			SIntConfigVariable *pIntVariable = static_cast<SIntConfigVariable *>(pVariable);
-			const bool EqualToFirst = *pIntVariable->m_pVariable == pResult->GetInteger(1);
+			const bool EqualToFirst = *pIntVariable->Variable() == pResult->GetInteger(1);
 			pIntVariable->SetValue(pResult->GetInteger(EqualToFirst ? 2 : 1));
 		}
 		else if(pVariable->m_Type == SConfigVariable::VAR_COLOR)
 		{
 			SColorConfigVariable *pColorVariable = static_cast<SColorConfigVariable *>(pVariable);
-			const bool EqualToFirst = *pColorVariable->m_pVariable == pResult->GetColor(1, pColorVariable->m_DarkestLighting).Pack(pColorVariable->m_DarkestLighting, pColorVariable->m_Alpha);
+			const bool EqualToFirst = *pColorVariable->Variable() == pResult->GetColor(1, pColorVariable->m_DarkestLighting).Pack(pColorVariable->m_DarkestLighting, pColorVariable->m_Alpha);
 			const std::optional<ColorHSLA> Value = pResult->GetColor(EqualToFirst ? 2 : 1, pColorVariable->m_DarkestLighting);
 			pColorVariable->SetValue(Value.value_or(ColorHSLA(0, 0, 0)).Pack(pColorVariable->m_DarkestLighting, pColorVariable->m_Alpha));
 		}
 		else if(pVariable->m_Type == SConfigVariable::VAR_STRING)
 		{
 			SStringConfigVariable *pStringVariable = static_cast<SStringConfigVariable *>(pVariable);
-			const bool EqualToFirst = str_comp(pStringVariable->m_pStr, pResult->GetString(1)) == 0;
+			const bool EqualToFirst = str_comp(pStringVariable->String(), pResult->GetString(1)) == 0;
 			pStringVariable->SetValue(pResult->GetString(EqualToFirst ? 2 : 1));
 		}
 		return;

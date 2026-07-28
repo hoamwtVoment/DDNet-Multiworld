@@ -105,13 +105,16 @@ class CMultiWorldGameServer final : public IGameServer
 	std::array<int, MAX_CLIENTS> m_aExpandedWorldVoteIds{};
 	std::vector<CAntibotWorldLayout> m_vAntibotWorldLayouts;
 	int m_AntibotNextMapY = 0;
-	int m_ActiveWorldId = -1;
 	bool m_Initialized = false;
 	bool m_MainWorldOnlyReload = false;
+	static thread_local const CMultiWorldGameServer *ms_pActiveMultiWorld;
+	static thread_local int ms_ActiveWorldId;
 
 	class CActiveWorldScope
 	{
 		CMultiWorldGameServer *m_pMultiWorld;
+		const CMultiWorldGameServer *m_pPreviousActiveMultiWorld;
+		CConfig *m_pPreviousConfig;
 		int m_PreviousWorldId;
 		int m_WorldId;
 
@@ -236,7 +239,7 @@ public:
 	const IMap *MapForClient(int ClientId) const override;
 	int ClientWorldId(int ClientId) const override;
 	int SelectWorldForClient(int ClientId) override;
-	int ActiveWorldId() const override { return m_ActiveWorldId; }
+	int ActiveWorldId() const override { return ms_pActiveMultiWorld == this ? ms_ActiveWorldId : -1; }
 	CNetObjHandler *GetNetObjHandler() override;
 	protocol7::CNetObjHandler *GetNetObjHandler7() override;
 	void OnPreTickTeehistorian() override;

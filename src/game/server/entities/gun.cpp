@@ -38,7 +38,7 @@ void CGun::Tick()
 		GameServer()->Collision()->MoverSpeed(m_Pos.x, m_Pos.y, &m_Core);
 		m_Pos += m_Core;
 	}
-	if(g_Config.m_SvPlasmaPerSec > 0)
+	if(GameConfig().m_SvPlasmaPerSec > 0)
 	{
 		Fire();
 	}
@@ -50,7 +50,7 @@ void CGun::Fire()
 	CEntity *apPlayersInRange[MAX_CLIENTS];
 	std::fill(std::begin(apPlayersInRange), std::end(apPlayersInRange), nullptr);
 
-	int NumPlayersInRange = GameServer()->m_World.FindEntities(m_Pos, g_Config.m_SvPlasmaRange,
+	int NumPlayersInRange = GameServer()->m_World.FindEntities(m_Pos, GameConfig().m_SvPlasmaRange,
 		apPlayersInRange, MAX_CLIENTS, CGameWorld::ENTTYPE_CHARACTER);
 
 	// The closest player (within range) in a team is selected as the target
@@ -81,9 +81,9 @@ void CGun::Fire()
 		const int &TargetClientId = pTarget->GetPlayer()->GetCid();
 		const bool &TargetIsSolo = pTarget->Teams()->m_Core.GetSolo(TargetClientId);
 		if((TargetIsSolo &&
-			   m_aLastFireSolo[TargetClientId] + Server()->TickSpeed() / g_Config.m_SvPlasmaPerSec > Server()->Tick()) ||
+			   m_aLastFireSolo[TargetClientId] + Server()->TickSpeed() / GameConfig().m_SvPlasmaPerSec > Server()->Tick()) ||
 			(!TargetIsSolo &&
-				m_aLastFireTeam[TargetTeam] + Server()->TickSpeed() / g_Config.m_SvPlasmaPerSec > Server()->Tick()))
+				m_aLastFireTeam[TargetTeam] + Server()->TickSpeed() / GameConfig().m_SvPlasmaPerSec > Server()->Tick()))
 		{
 			continue;
 		}

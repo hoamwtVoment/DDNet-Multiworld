@@ -68,19 +68,19 @@ void CGameControllerDDNet::HandleCharacterTiles(CCharacter *pChr, int MapIndex)
 			pChr->Die(ClientId, WEAPON_WORLD);
 			return;
 		}
-		if(g_Config.m_SvTeam == SV_TEAM_MANDATORY && (Team == TEAM_FLOCK || Teams().TeamSize(Team) <= 1))
+		if(GameConfig().m_SvTeam == SV_TEAM_MANDATORY && (Team == TEAM_FLOCK || Teams().TeamSize(Team) <= 1))
 		{
 			GameServer()->SendStartWarning(ClientId, "You have to be in a team with other tees to start");
 			pChr->Die(ClientId, WEAPON_WORLD);
 			return;
 		}
-		if(g_Config.m_SvTeam != SV_TEAM_FORCED_SOLO && Team != TEAM_FLOCK && Teams().IsValidTeamNumber(Team) && Teams().TeamSize(Team) < g_Config.m_SvMinTeamSize && !Teams().TeamFlock(Team))
+		if(GameConfig().m_SvTeam != SV_TEAM_FORCED_SOLO && Team != TEAM_FLOCK && Teams().IsValidTeamNumber(Team) && Teams().TeamSize(Team) < GameConfig().m_SvMinTeamSize && !Teams().TeamFlock(Team))
 		{
 			char aBuf[128];
-			str_format(aBuf, sizeof(aBuf), "Your team has fewer than %d players, so your team rank won't count", g_Config.m_SvMinTeamSize);
+			str_format(aBuf, sizeof(aBuf), "Your team has fewer than %d players, so your team rank won't count", GameConfig().m_SvMinTeamSize);
 			GameServer()->SendStartWarning(ClientId, aBuf);
 		}
-		if(g_Config.m_SvResetPickups)
+		if(GameConfig().m_SvResetPickups)
 		{
 			pChr->ResetPickups();
 		}
@@ -215,7 +215,7 @@ void CGameControllerDDNet::OnPlayerDisconnect(CPlayer *pPlayer, const char *pRea
 	if(!GameServer()->PlayerModerating() && WasModerator)
 		GameServer()->SendChat(-1, TEAM_ALL, "Server kick/spec votes are no longer actively moderated.");
 
-	if(g_Config.m_SvTeam != SV_TEAM_FORCED_SOLO)
+	if(GameConfig().m_SvTeam != SV_TEAM_FORCED_SOLO)
 		Teams().SetForceCharacterTeam(ClientId, TEAM_FLOCK);
 
 	for(int Team = TEAM_FLOCK + 1; Team < TEAM_SUPER; Team++)
@@ -248,7 +248,7 @@ void CGameControllerDDNet::DoTeamChange(class CPlayer *pPlayer, int Team, bool D
 
 	if(Team == TEAM_SPECTATORS)
 	{
-		if(g_Config.m_SvTeam != SV_TEAM_FORCED_SOLO && pCharacter)
+		if(GameConfig().m_SvTeam != SV_TEAM_FORCED_SOLO && pCharacter)
 		{
 			Teams().OnCharacterDeath(pPlayer->GetCid(), WEAPON_GAME);
 			// Joining spectators should not kill a locked team, but should still

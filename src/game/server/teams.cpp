@@ -84,11 +84,11 @@ void CGameTeams::OnCharacterStart(int ClientId)
 	CCharacter *pStartingChar = Character(ClientId);
 	if(!pStartingChar)
 		return;
-	if(g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO && pStartingChar->m_DDRaceState == ERaceState::STARTED)
+	if(GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO && pStartingChar->m_DDRaceState == ERaceState::STARTED)
 		return;
-	if((g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO || (m_Core.Team(ClientId) != TEAM_FLOCK && !m_aTeamFlock[m_Core.Team(ClientId)])) && pStartingChar->m_DDRaceState == ERaceState::FINISHED)
+	if((GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO || (m_Core.Team(ClientId) != TEAM_FLOCK && !m_aTeamFlock[m_Core.Team(ClientId)])) && pStartingChar->m_DDRaceState == ERaceState::FINISHED)
 		return;
-	if(g_Config.m_SvTeam != SV_TEAM_FORCED_SOLO &&
+	if(GameConfig().m_SvTeam != SV_TEAM_FORCED_SOLO &&
 		(m_Core.Team(ClientId) == TEAM_FLOCK || TeamFlock(m_Core.Team(ClientId)) || m_Core.Team(ClientId) == TEAM_SUPER))
 	{
 		if(TeamFlock(m_Core.Team(ClientId)) && (m_aTeamState[m_Core.Team(ClientId)] < ETeamState::STARTED))
@@ -182,7 +182,7 @@ void CGameTeams::OnCharacterStart(int ClientId)
 			}
 		}
 
-		if(g_Config.m_SvTeam != SV_TEAM_FORCED_SOLO && g_Config.m_SvMaxTeamSize != 2 && g_Config.m_SvPauseable)
+		if(GameConfig().m_SvTeam != SV_TEAM_FORCED_SOLO && GameConfig().m_SvMaxTeamSize != 2 && GameConfig().m_SvPauseable)
 		{
 			for(int i = 0; i < MAX_CLIENTS; ++i)
 			{
@@ -198,7 +198,7 @@ void CGameTeams::OnCharacterStart(int ClientId)
 
 void CGameTeams::OnCharacterFinish(int ClientId)
 {
-	if(((m_Core.Team(ClientId) == TEAM_FLOCK || m_aTeamFlock[m_Core.Team(ClientId)]) && g_Config.m_SvTeam != SV_TEAM_FORCED_SOLO) || m_Core.Team(ClientId) == TEAM_SUPER)
+	if(((m_Core.Team(ClientId) == TEAM_FLOCK || m_aTeamFlock[m_Core.Team(ClientId)]) && GameConfig().m_SvTeam != SV_TEAM_FORCED_SOLO) || m_Core.Team(ClientId) == TEAM_SUPER)
 	{
 		CPlayer *pPlayer = GetPlayer(ClientId);
 		if(pPlayer && pPlayer->IsPlaying())
@@ -461,7 +461,7 @@ void CGameTeams::SetForceCharacterTeam(int ClientId, int Team)
 	m_aTeeFinished[ClientId] = false;
 	int OldTeam = m_Core.Team(ClientId);
 
-	if(Team != OldTeam && (OldTeam != TEAM_FLOCK || g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO) && OldTeam != TEAM_SUPER && m_aTeamState[OldTeam] != ETeamState::EMPTY)
+	if(Team != OldTeam && (OldTeam != TEAM_FLOCK || GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO) && OldTeam != TEAM_SUPER && m_aTeamState[OldTeam] != ETeamState::EMPTY)
 	{
 		bool NoElseInOldTeam = TeamSize(OldTeam) <= 1;
 		if(NoElseInOldTeam)
@@ -596,7 +596,7 @@ CClientMask CGameTeams::TeamMask(int Team, int ExceptId, int Asker, int VersionF
 
 void CGameTeams::SendTeamsState(int ClientId)
 {
-	if(g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO)
+	if(GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO)
 		return;
 
 	if(!m_pGameContext->m_apPlayers[ClientId])
@@ -690,7 +690,7 @@ void CGameTeams::OnTeamFinish(int Team, CPlayer **Players, unsigned int Size, in
 	{
 		aPlayerCids[i] = Players[i]->GetCid();
 
-		if(g_Config.m_SvRejoinTeam0 && g_Config.m_SvTeam != SV_TEAM_FORCED_SOLO && (!IsValidTeamNumber(m_Core.Team(Players[i]->GetCid())) || !m_aTeamLocked[m_Core.Team(Players[i]->GetCid())]))
+		if(g_Config.m_SvRejoinTeam0 && GameConfig().m_SvTeam != SV_TEAM_FORCED_SOLO && (!IsValidTeamNumber(m_Core.Team(Players[i]->GetCid())) || !m_aTeamLocked[m_Core.Team(Players[i]->GetCid())]))
 		{
 			SetForceCharacterTeam(Players[i]->GetCid(), TEAM_FLOCK);
 			char aBuf[512];
@@ -700,7 +700,7 @@ void CGameTeams::OnTeamFinish(int Team, CPlayer **Players, unsigned int Size, in
 		}
 	}
 
-	if(Size >= (unsigned int)g_Config.m_SvMinTeamSize)
+	if(Size >= (unsigned int)GameConfig().m_SvMinTeamSize)
 		GameServer()->Score()->SaveTeamScore(Team, aPlayerCids, Size, TimeTicks, pTimestamp);
 }
 
@@ -774,7 +774,7 @@ void CGameTeams::OnFinish(CPlayer *pPlayer, int TimeTicks, const char *pTimestam
 	}
 
 	GameServer()->SendFinish(ClientId, Time, pData->m_BestTime);
-	bool CallSaveScore = g_Config.m_SvSaveWorseScores;
+	bool CallSaveScore = GameConfig().m_SvSaveWorseScores;
 	bool NeedToSendNewPersonalRecord = false;
 	if(!pData->m_BestTime || Time < pData->m_BestTime)
 	{
@@ -1151,7 +1151,7 @@ void CGameTeams::OnCharacterSpawn(int ClientId)
 
 	if(!IsValidTeamNumber(Team) || !m_aTeamLocked[Team])
 	{
-		if(g_Config.m_SvTeam != SV_TEAM_FORCED_SOLO)
+		if(GameConfig().m_SvTeam != SV_TEAM_FORCED_SOLO)
 			SetForceCharacterTeam(ClientId, TEAM_FLOCK);
 		else
 			SetForceCharacterTeam(ClientId, ClientId); // initialize team
@@ -1169,7 +1169,7 @@ void CGameTeams::OnCharacterDeath(int ClientId, int Weapon)
 		return;
 	bool Locked = TeamLocked(Team) && Weapon != WEAPON_GAME;
 
-	if(g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO && Team != TEAM_SUPER)
+	if(GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO && Team != TEAM_SUPER)
 	{
 		ChangeTeamState(Team, ETeamState::OPEN);
 		if(m_aPractice[Team])
@@ -1198,7 +1198,7 @@ void CGameTeams::OnCharacterDeath(int ClientId, int Weapon)
 
 			if(!m_pGameContext->PracticeByDefault())
 			{
-				if(!g_Config.m_SvPauseable)
+				if(!GameConfig().m_SvPauseable)
 				{
 					for(int ClientId1 = 0; ClientId1 < MAX_CLIENTS; ClientId1++)
 					{
@@ -1216,7 +1216,7 @@ void CGameTeams::OnCharacterDeath(int ClientId, int Weapon)
 			if(TeamSize(Team) > 1)
 			{
 				// Disband team if the team has more players than allowed.
-				if(TeamSize(Team) > g_Config.m_SvMaxTeamSize)
+				if(TeamSize(Team) > GameConfig().m_SvMaxTeamSize)
 				{
 					GameServer()->SendChatTeam(Team, "This team was disbanded because there are more players than allowed in the team.");
 					SetTeamLock(Team, false);
@@ -1281,7 +1281,7 @@ void CGameTeams::SetClientInvited(int Team, int ClientId, bool Invited)
 
 void CGameTeams::KillCharacterOrTeam(int ClientId, int Team)
 {
-	if(g_Config.m_SvSoloServer || !g_Config.m_SvTeam)
+	if(GameConfig().m_SvSoloServer || !GameConfig().m_SvTeam)
 	{
 		GameServer()->m_apPlayers[ClientId]->KillCharacter(WEAPON_SELF, true);
 	}
@@ -1293,7 +1293,7 @@ void CGameTeams::KillCharacterOrTeam(int ClientId, int Team)
 
 void CGameTeams::ResetSavedTeam(int ClientId, int Team)
 {
-	if(g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO)
+	if(GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO)
 	{
 		ChangeTeamState(Team, ETeamState::OPEN);
 		ResetRoundState(Team);
@@ -1379,7 +1379,7 @@ bool CGameTeams::GetSaving(int TeamId) const
 {
 	if(!IsValidTeamNumber(TeamId))
 		return false;
-	if(g_Config.m_SvTeam != SV_TEAM_FORCED_SOLO && TeamId == TEAM_FLOCK)
+	if(GameConfig().m_SvTeam != SV_TEAM_FORCED_SOLO && TeamId == TEAM_FLOCK)
 		return false;
 
 	return m_apSaveTeamResult[TeamId] != nullptr;
@@ -1389,7 +1389,7 @@ void CGameTeams::SetPractice(int Team, bool Enabled)
 {
 	if(!IsValidTeamNumber(Team))
 		return;
-	if(g_Config.m_SvTeam != SV_TEAM_FORCED_SOLO && Team == TEAM_FLOCK)
+	if(GameConfig().m_SvTeam != SV_TEAM_FORCED_SOLO && Team == TEAM_FLOCK)
 	{
 		// allow to enable practice in team 0, for practice by default
 		if(!g_Config.m_SvTestingCommands)
@@ -1403,7 +1403,7 @@ bool CGameTeams::IsPractice(int Team)
 {
 	if(!IsValidTeamNumber(Team))
 		return false;
-	if(g_Config.m_SvTeam != SV_TEAM_FORCED_SOLO && Team == TEAM_FLOCK)
+	if(GameConfig().m_SvTeam != SV_TEAM_FORCED_SOLO && Team == TEAM_FLOCK)
 	{
 		if(GameServer()->PracticeByDefault())
 			return true;

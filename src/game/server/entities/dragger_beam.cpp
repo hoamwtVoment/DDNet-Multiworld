@@ -65,7 +65,7 @@ void CDraggerBeam::Tick()
 			!GameServer()->Collision()->IntersectNoLaserNoWalls(m_Pos, pTarget->m_Pos, nullptr, nullptr) :
 			!GameServer()->Collision()->IntersectNoLaser(m_Pos, pTarget->m_Pos, nullptr, nullptr);
 	if(!IsReachable ||
-		distance(pTarget->m_Pos, m_Pos) >= g_Config.m_SvDraggerRange || !pTarget->IsAlive())
+		distance(pTarget->m_Pos, m_Pos) >= GameConfig().m_SvDraggerRange || !pTarget->IsAlive())
 	{
 		Reset();
 		return;
@@ -105,7 +105,7 @@ void CDraggerBeam::Snap(int SnappingClient)
 	}
 	// Only players with the dragger beam in their field of view or who want to see everything will receive the snap
 	vec2 TargetPos = vec2(pTarget->m_Pos.x, pTarget->m_Pos.y);
-	if(distance(pTarget->m_Pos, m_Pos) >= g_Config.m_SvDraggerRange || NetworkClippedLine(SnappingClient, m_Pos, TargetPos))
+	if(distance(pTarget->m_Pos, m_Pos) >= GameConfig().m_SvDraggerRange || NetworkClippedLine(SnappingClient, m_Pos, TargetPos))
 	{
 		return;
 	}

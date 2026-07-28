@@ -5,10 +5,10 @@
 #include "entities/character.h"
 #include "gamemodes/ddnet.h"
 #include "gamemodes/mod.h"
+#include "hoam/multiworld.h"
 #include "player.h"
 #include "score.h"
 #include "teeinfo.h"
-#include "hoam/multiworld.h"
 
 #include <antibot/antibot_data.h>
 
@@ -227,14 +227,14 @@ void CGameContext::Clear()
 	m_PrimaryWorld = PrimaryWorld;
 }
 
-void CGameContext::SetMultiWorldContext(CMultiWorldGameServer *pMultiWorld, int WorldId, bool PrimaryWorld, IServer *pServer, IConfigManager *pConfigManager, IConsole *pConsole, IEngine *pEngine, IStorage *pStorage, IAntibot *pAntibot)
+void CGameContext::SetMultiWorldContext(CMultiWorldGameServer *pMultiWorld, int WorldId, bool PrimaryWorld, IServer *pServer, IConfigManager *pConfigManager, CConfig *pConfig, IConsole *pConsole, IEngine *pEngine, IStorage *pStorage, IAntibot *pAntibot)
 {
 	m_pMultiWorld = pMultiWorld;
 	m_WorldId = WorldId;
 	m_PrimaryWorld = PrimaryWorld;
 	m_pServer = pServer;
 	m_pConfigManager = pConfigManager;
-	m_pConfig = pConfigManager->Values();
+	m_pConfig = pConfig;
 	m_pConsole = pConsole;
 	m_pEngine = pEngine;
 	m_pStorage = pStorage;
@@ -476,7 +476,7 @@ void CGameContext::CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamag
 		if(!(int)Dmg)
 			continue;
 
-		if((GetPlayerChar(Owner) ? !GetPlayerChar(Owner)->GrenadeHitDisabled() : g_Config.m_SvHit) || NoDamage || Owner == pChr->GetPlayer()->GetCid())
+		if((GetPlayerChar(Owner) ? !GetPlayerChar(Owner)->GrenadeHitDisabled() : GameConfig().m_SvHit) || NoDamage || Owner == pChr->GetPlayer()->GetCid())
 		{
 			if(Owner != -1 && pChr->IsAlive() && !pChr->CanCollide(Owner))
 				continue;
@@ -485,7 +485,7 @@ void CGameContext::CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamag
 
 			// Explode at most once per team
 			int PlayerTeam = pChr->Team();
-			if((GetPlayerChar(Owner) ? GetPlayerChar(Owner)->GrenadeHitDisabled() : !g_Config.m_SvHit) || NoDamage)
+			if((GetPlayerChar(Owner) ? GetPlayerChar(Owner)->GrenadeHitDisabled() : !GameConfig().m_SvHit) || NoDamage)
 			{
 				if(PlayerTeam == TEAM_SUPER)
 					continue;
@@ -588,7 +588,7 @@ void CGameContext::SnapSwitchers(int SnappingClient)
 		return;
 
 	int SentTeam = Team;
-	if(g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO)
+	if(GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO)
 		SentTeam = 0;
 
 	CNetObj_SwitchState SwitchState = {};
@@ -1872,12 +1872,12 @@ void CGameContext::OnClientEnter(int ClientId)
 		if(g_Config.m_SvWelcome[0] != 0)
 			SendChatTarget(ClientId, g_Config.m_SvWelcome);
 
-		if(g_Config.m_SvShowOthersDefault > SHOW_OTHERS_OFF)
+		if(GameConfig().m_SvShowOthersDefault > SHOW_OTHERS_OFF)
 		{
 			if(g_Config.m_SvShowOthers)
 				SendChatTarget(ClientId, "You can see other players. To disable this use DDNet client and type /showothers");
 
-			m_apPlayers[ClientId]->m_ShowOthers = g_Config.m_SvShowOthersDefault;
+			m_apPlayers[ClientId]->m_ShowOthers = GameConfig().m_SvShowOthersDefault;
 		}
 	}
 	m_VoteUpdate = true;
@@ -2079,7 +2079,7 @@ void CGameContext::OnClientDrop(int ClientId, const char *pReason)
 
 	m_aTeamMapping[ClientId] = -1;
 
-	if(g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO && PracticeByDefault())
+	if(GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO && PracticeByDefault())
 		m_pController->Teams().SetPractice(GetDDRaceTeam(ClientId), true);
 
 	m_VoteUpdate = true;
@@ -2877,7 +2877,7 @@ void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int Cli
 			str_format(aDesc, sizeof(aDesc), "Move '%s' to spectators", Server()->ClientName(SpectateId));
 			str_format(aCmd, sizeof(aCmd), "world_spectateplayer %d %d", SpectateId, g_Config.m_SvVoteSpectateRejoindelay);
 		}
-		else if(g_Config.m_SvPauseable && g_Config.m_SvVotePause)
+		else if(GameConfig().m_SvPauseable && g_Config.m_SvVotePause)
 		{
 			str_format(aChatmsg, sizeof(aChatmsg), "'%s' called for vote to pause '%s' for %d seconds (%s)", Server()->ClientName(ClientId), Server()->ClientName(SpectateId), g_Config.m_SvVotePauseTime, aReason);
 			str_format(aDesc, sizeof(aDesc), "Pause '%s' (%ds)", Server()->ClientName(SpectateId), g_Config.m_SvVotePauseTime);
@@ -2944,7 +2944,7 @@ void CGameContext::OnSetTeamNetMessage(const CNetMsg_Cl_SetTeam *pMsg, int Clien
 
 	if(pPlayer->GetTeam() == pMsg->m_Team)
 		return;
-	if(g_Config.m_SvSpamprotection && pPlayer->m_LastSetTeam && pPlayer->m_LastSetTeam + Server()->TickSpeed() * g_Config.m_SvTeamChangeDelay > Server()->Tick())
+	if(g_Config.m_SvSpamprotection && pPlayer->m_LastSetTeam && pPlayer->m_LastSetTeam + Server()->TickSpeed() * GameConfig().m_SvTeamChangeDelay > Server()->Tick())
 		return;
 
 	// Kill Protection
@@ -3002,7 +3002,7 @@ void CGameContext::OnIsDDNetLegacyNetMessage(const CNetMsg_Cl_IsDDNetLegacy *pMs
 
 void CGameContext::OnShowOthersLegacyNetMessage(const CNetMsg_Cl_ShowOthersLegacy *pMsg, int ClientId)
 {
-	if(g_Config.m_SvShowOthers && !g_Config.m_SvShowOthersDefault)
+	if(g_Config.m_SvShowOthers && !GameConfig().m_SvShowOthersDefault)
 	{
 		CPlayer *pPlayer = m_apPlayers[ClientId];
 		pPlayer->m_ShowOthers = pMsg->m_Show;
@@ -3011,7 +3011,7 @@ void CGameContext::OnShowOthersLegacyNetMessage(const CNetMsg_Cl_ShowOthersLegac
 
 void CGameContext::OnShowOthersNetMessage(const CNetMsg_Cl_ShowOthers *pMsg, int ClientId)
 {
-	if(g_Config.m_SvShowOthers && !g_Config.m_SvShowOthersDefault)
+	if(g_Config.m_SvShowOthers && !GameConfig().m_SvShowOthersDefault)
 	{
 		CPlayer *pPlayer = m_apPlayers[ClientId];
 		pPlayer->m_ShowOthers = pMsg->m_Show;
@@ -4519,14 +4519,14 @@ void CGameContext::OnInit(const void *pPersistentData)
 
 	if(g_Config.m_SvDDRaceTuneReset)
 	{
-		g_Config.m_SvHit = 1;
-		g_Config.m_SvEndlessDrag = 0;
-		g_Config.m_SvOldLaser = 0;
-		g_Config.m_SvOldTeleportHook = 0;
-		g_Config.m_SvOldTeleportWeapons = 0;
-		g_Config.m_SvTeleportHoldHook = 0;
-		g_Config.m_SvTeam = SV_TEAM_ALLOWED;
-		g_Config.m_SvShowOthersDefault = SHOW_OTHERS_OFF;
+		GameConfig().m_SvHit = 1;
+		GameConfig().m_SvEndlessDrag = 0;
+		GameConfig().m_SvOldLaser = 0;
+		GameConfig().m_SvOldTeleportHook = 0;
+		GameConfig().m_SvOldTeleportWeapons = 0;
+		GameConfig().m_SvTeleportHoldHook = 0;
+		GameConfig().m_SvTeam = SV_TEAM_ALLOWED;
+		GameConfig().m_SvShowOthersDefault = SHOW_OTHERS_OFF;
 
 		for(auto &Switcher : Switchers())
 			Switcher.m_Initial = true;
@@ -4542,10 +4542,10 @@ void CGameContext::OnInit(const void *pPersistentData)
 
 	m_MapBugs.Dump();
 
-	if(g_Config.m_SvSoloServer)
+	if(GameConfig().m_SvSoloServer)
 	{
-		g_Config.m_SvTeam = SV_TEAM_FORCED_SOLO;
-		g_Config.m_SvShowOthersDefault = SHOW_OTHERS_ON;
+		GameConfig().m_SvTeam = SV_TEAM_FORCED_SOLO;
+		GameConfig().m_SvShowOthersDefault = SHOW_OTHERS_ON;
 
 		GlobalTuning()->Set("player_collision", 0);
 		GlobalTuning()->Set("player_hooking", 0);
@@ -4677,7 +4677,7 @@ void CGameContext::CreateAllEntities(bool Initial)
 				const int GameIndex = pTiles[Index].m_Index;
 				if(GameIndex == TILE_OLDLASER)
 				{
-					g_Config.m_SvOldLaser = 1;
+					GameConfig().m_SvOldLaser = 1;
 					dbg_msg("game_layer", "found old laser tile");
 				}
 				else if(GameIndex == TILE_NPC)
@@ -4687,12 +4687,12 @@ void CGameContext::CreateAllEntities(bool Initial)
 				}
 				else if(GameIndex == TILE_EHOOK)
 				{
-					g_Config.m_SvEndlessDrag = 1;
+					GameConfig().m_SvEndlessDrag = 1;
 					dbg_msg("game_layer", "found unlimited hook time tile");
 				}
 				else if(GameIndex == TILE_NOHIT)
 				{
-					g_Config.m_SvHit = 0;
+					GameConfig().m_SvHit = 0;
 					dbg_msg("game_layer", "found no weapons hitting others tile");
 				}
 				else if(GameIndex == TILE_NPH)
@@ -4711,7 +4711,7 @@ void CGameContext::CreateAllEntities(bool Initial)
 				const int FrontIndex = pFront[Index].m_Index;
 				if(FrontIndex == TILE_OLDLASER)
 				{
-					g_Config.m_SvOldLaser = 1;
+					GameConfig().m_SvOldLaser = 1;
 					dbg_msg("front_layer", "found old laser tile");
 				}
 				else if(FrontIndex == TILE_NPC)
@@ -4721,12 +4721,12 @@ void CGameContext::CreateAllEntities(bool Initial)
 				}
 				else if(FrontIndex == TILE_EHOOK)
 				{
-					g_Config.m_SvEndlessDrag = 1;
+					GameConfig().m_SvEndlessDrag = 1;
 					dbg_msg("front_layer", "found unlimited hook time tile");
 				}
 				else if(FrontIndex == TILE_NOHIT)
 				{
-					g_Config.m_SvHit = 0;
+					GameConfig().m_SvHit = 0;
 					dbg_msg("front_layer", "found no weapons hitting others tile");
 				}
 				else if(FrontIndex == TILE_NPH)
@@ -5059,9 +5059,9 @@ void CGameContext::UpdatePlayerMaps()
 			}
 			CPlayer *pPlayer = m_apPlayers[j];
 			const bool RemoteWorldSpectator = !pPlayer && MultiWorld() &&
-				g_Config.m_SvWorldShowSpectators &&
-				MultiWorld()->Player(j) &&
-				!MultiWorld()->SameWorld(i, j);
+							  g_Config.m_SvWorldShowSpectators &&
+							  MultiWorld()->Player(j) &&
+							  !MultiWorld()->SameWorld(i, j);
 			if(!pPlayer && !RemoteWorldSpectator)
 			{
 				Dist[j].first = 1e10;

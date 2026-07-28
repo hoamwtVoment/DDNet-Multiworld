@@ -114,7 +114,7 @@ void CPlayer::Reset()
 
 	m_LastKickVote = 0;
 	m_LastDDRaceTeamChange.reset();
-	m_ShowOthers = g_Config.m_SvShowOthersDefault;
+	m_ShowOthers = GameConfig().m_SvShowOthersDefault;
 	m_ShowAll = g_Config.m_SvShowAllDefault;
 	m_EnableSpectatorCount = true;
 	m_ShowDistance = vec2(1200, 800);
@@ -706,7 +706,7 @@ void CPlayer::SetTeam(int Team, bool DoChatMsg)
 	Msg.m_ClientId = m_ClientId;
 	Msg.m_Team = m_Team;
 	Msg.m_Silent = !DoChatMsg;
-	Msg.m_CooldownTick = m_LastSetTeam + Server()->TickSpeed() * g_Config.m_SvTeamChangeDelay;
+	Msg.m_CooldownTick = m_LastSetTeam + Server()->TickSpeed() * GameConfig().m_SvTeamChangeDelay;
 	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, -1);
 
 	if(Team == TEAM_SPECTATORS)
@@ -782,7 +782,7 @@ void CPlayer::TryRespawn()
 	m_pCharacter->Spawn(this, SpawnPos);
 	GameServer()->CreatePlayerSpawn(SpawnPos, GameServer()->m_pController->GetMaskForPlayerWorldEvent(m_ClientId));
 
-	if(g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO)
+	if(GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO)
 		m_pCharacter->SetSolo(true);
 }
 

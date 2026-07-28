@@ -231,7 +231,7 @@ public:
 	~CGameContext() override;
 
 	void Clear();
-	void SetMultiWorldContext(class CMultiWorldGameServer *pMultiWorld, int WorldId, bool PrimaryWorld, IServer *pServer, IConfigManager *pConfigManager, IConsole *pConsole, IEngine *pEngine, IStorage *pStorage, IAntibot *pAntibot);
+	void SetMultiWorldContext(class CMultiWorldGameServer *pMultiWorld, int WorldId, bool PrimaryWorld, IServer *pServer, IConfigManager *pConfigManager, CConfig *pConfig, IConsole *pConsole, IEngine *pEngine, IStorage *pStorage, IAntibot *pAntibot);
 	[[nodiscard]] bool LoadWorldMap(const char *pMapName);
 	int WorldId() const { return m_WorldId; }
 	bool IsPrimaryWorld() const { return m_PrimaryWorld; }

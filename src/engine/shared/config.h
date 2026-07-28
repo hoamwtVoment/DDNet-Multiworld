@@ -59,6 +59,17 @@ public:
 extern CConfig g_Config;
 
 /**
+ * Returns the game configuration selected for the current thread.
+ *
+ * The global configuration is used by default. Multi-world game callbacks
+ * select their world's configuration without modifying the global object.
+ */
+CConfig *GetGameConfig();
+CConfig *SetGameConfig(CConfig *pConfig);
+CConfig &GameConfig();
+void *ResolveConfigVariable(void *pVariable, int Flags);
+
+/**
  * The default values of all config variables in @link CConfig @endlink.
  */
 namespace DefaultConfig
@@ -166,6 +177,7 @@ struct SIntConfigVariable : public SConfigVariable
 
 	~SIntConfigVariable() override = default;
 
+	int *Variable() const { return static_cast<int *>(ResolveConfigVariable(m_pVariable, m_Flags)); }
 	static void CommandCallback(IConsole::IResult *pResult, void *pUserData);
 	void Register() override;
 	bool IsDefault() const override;
@@ -208,6 +220,7 @@ struct SColorConfigVariable : public SConfigVariable
 
 	~SColorConfigVariable() override = default;
 
+	unsigned *Variable() const { return static_cast<unsigned *>(ResolveConfigVariable(m_pVariable, m_Flags)); }
 	static void CommandCallback(IConsole::IResult *pResult, void *pUserData);
 	void Register() override;
 	bool IsDefault() const override;
@@ -228,6 +241,7 @@ struct SStringConfigVariable : public SConfigVariable
 	SStringConfigVariable(IConsole *pConsole, const char *pScriptName, EVariableType Type, int Flags, const char *pHelp, char *pStr, const char *pDefault, size_t MaxSize, char *pOldValue);
 	~SStringConfigVariable() override = default;
 
+	char *String() const { return static_cast<char *>(ResolveConfigVariable(m_pStr, m_Flags)); }
 	static void CommandCallback(IConsole::IResult *pResult, void *pUserData);
 	void Register() override;
 	bool IsDefault() const override;
@@ -277,7 +291,7 @@ public:
 	void SetReadOnly(const char *pScriptName, bool ReadOnly) override;
 	void SetGameSettingsReadOnly(bool ReadOnly) override;
 	bool Save() override;
-	CConfig *Values() override { return &g_Config; }
+	CConfig *Values() override { return GetGameConfig(); }
 
 	void RegisterCallback(SAVECALLBACKFUNC pfnFunc, void *pUserData) override;
 

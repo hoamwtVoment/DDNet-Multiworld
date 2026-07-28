@@ -132,11 +132,11 @@ void CGameContext::ConSettings(IConsole::IResult *pResult, void *pUserData)
 		if(str_comp_nocase(pArg, "teams") == 0)
 		{
 			str_format(aBuf, sizeof(aBuf), "%s %s",
-				g_Config.m_SvTeam == SV_TEAM_ALLOWED ?
+				GameConfig().m_SvTeam == SV_TEAM_ALLOWED ?
 					"Teams are available on this server" :
-				(g_Config.m_SvTeam == SV_TEAM_FORBIDDEN || g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO) ?
+				(GameConfig().m_SvTeam == SV_TEAM_FORBIDDEN || GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO) ?
 					"Teams are not available on this server" :
-					"You have to be in a team to play on this server", /*g_Config.m_SvTeamStrict ? "and if you die in a team all of you die" : */
+					"You have to be in a team to play on this server", /*GameConfig().m_SvTeamStrict ? "and if you die in a team all of you die" : */
 				"and all of your team will die if the team is locked");
 			log_info("chatresp", "%s", aBuf);
 		}
@@ -160,19 +160,19 @@ void CGameContext::ConSettings(IConsole::IResult *pResult, void *pUserData)
 		}
 		else if(str_comp_nocase(pArg, "endlesshooking") == 0)
 		{
-			log_info("chatresp", g_Config.m_SvEndlessDrag ?
+			log_info("chatresp", GameConfig().m_SvEndlessDrag ?
 						     "Players hook time is unlimited" :
 						     "Players hook time is limited");
 		}
 		else if(str_comp_nocase(pArg, "hitting") == 0)
 		{
-			log_info("chatresp", g_Config.m_SvHit ?
+			log_info("chatresp", GameConfig().m_SvHit ?
 						     "Players weapons affect others" :
 						     "Players weapons has no affect on others");
 		}
 		else if(str_comp_nocase(pArg, "oldlaser") == 0)
 		{
-			log_info("chatresp", g_Config.m_SvOldLaser ?
+			log_info("chatresp", GameConfig().m_SvOldLaser ?
 						     "Lasers can hit you if you shot them and they pull you towards the bounce origin (Like DDRace Beta)" :
 						     "Lasers can't hit you if you shot them, and they pull others towards the shooter");
 		}
@@ -196,7 +196,7 @@ void CGameContext::ConSettings(IConsole::IResult *pResult, void *pUserData)
 		}
 		else if(str_comp_nocase(pArg, "pause") == 0)
 		{
-			log_info("chatresp", g_Config.m_SvPauseable ?
+			log_info("chatresp", GameConfig().m_SvPauseable ?
 						     "/spec will pause you and your tee will vanish" :
 						     "/spec will pause you but your tee will not vanish");
 		}
@@ -333,7 +333,7 @@ void CGameContext::ConToggleSpec(IConsole::IResult *pResult, void *pUserData)
 	if(!pPlayer)
 		return;
 
-	int PauseType = g_Config.m_SvPauseable ? CPlayer::PAUSE_SPEC : CPlayer::PAUSE_PAUSED;
+	int PauseType = GameConfig().m_SvPauseable ? CPlayer::PAUSE_SPEC : CPlayer::PAUSE_PAUSED;
 
 	if(pPlayer->GetCharacter())
 	{
@@ -347,7 +347,7 @@ void CGameContext::ConToggleSpec(IConsole::IResult *pResult, void *pUserData)
 
 void CGameContext::ConToggleSpecVoted(IConsole::IResult *pResult, void *pUserData)
 {
-	ToggleSpecPauseVoted(pResult, pUserData, g_Config.m_SvPauseable ? CPlayer::PAUSE_SPEC : CPlayer::PAUSE_PAUSED);
+	ToggleSpecPauseVoted(pResult, pUserData, GameConfig().m_SvPauseable ? CPlayer::PAUSE_SPEC : CPlayer::PAUSE_PAUSED);
 }
 
 void CGameContext::ConTogglePause(IConsole::IResult *pResult, void *pUserData)
@@ -630,7 +630,7 @@ void CGameContext::ConPractice(IConsole::IResult *pResult, void *pUserData)
 
 	int Team = Teams.m_Core.Team(pResult->m_ClientId);
 
-	if(!Teams.IsValidTeamNumber(Team) || (Team == TEAM_FLOCK && g_Config.m_SvTeam != SV_TEAM_FORCED_SOLO))
+	if(!Teams.IsValidTeamNumber(Team) || (Team == TEAM_FLOCK && GameConfig().m_SvTeam != SV_TEAM_FORCED_SOLO))
 	{
 		log_info("chatresp", "Join a team to enable practice mode, which means you can use /r, but can't earn a rank.");
 		return;
@@ -706,7 +706,7 @@ void CGameContext::ConUnPractice(IConsole::IResult *pResult, void *pUserData)
 
 	int Team = Teams.m_Core.Team(pResult->m_ClientId);
 
-	if(g_Config.m_SvTeam != SV_TEAM_FORCED_SOLO && Team == TEAM_FLOCK)
+	if(GameConfig().m_SvTeam != SV_TEAM_FORCED_SOLO && Team == TEAM_FLOCK)
 	{
 		log_info("chatresp", "Practice mode can't be disabled for team 0");
 		return;
@@ -724,9 +724,9 @@ void CGameContext::ConUnPractice(IConsole::IResult *pResult, void *pUserData)
 		return;
 	}
 
-	if(Teams.TeamSize(Team) > g_Config.m_SvMaxTeamSize && pSelf->m_pController->Teams().TeamLocked(Team))
+	if(Teams.TeamSize(Team) > GameConfig().m_SvMaxTeamSize && pSelf->m_pController->Teams().TeamLocked(Team))
 	{
-		log_info("chatresp", "Can't disable practice. This team exceeds the maximum allowed size of %d players for regular team", g_Config.m_SvMaxTeamSize);
+		log_info("chatresp", "Can't disable practice. This team exceeds the maximum allowed size of %d players for regular team", GameConfig().m_SvMaxTeamSize);
 		return;
 	}
 
@@ -740,7 +740,7 @@ void CGameContext::ConUnPractice(IConsole::IResult *pResult, void *pUserData)
 				if(pPlayer2->m_VotedForPractice)
 					pPlayer2->m_VotedForPractice = false;
 
-				if(!g_Config.m_SvPauseable && pPlayer2->IsPaused() == -1 * CPlayer::PAUSE_SPEC)
+				if(!GameConfig().m_SvPauseable && pPlayer2->IsPaused() == -1 * CPlayer::PAUSE_SPEC)
 					pPlayer2->Pause(CPlayer::PAUSE_PAUSED, true);
 			}
 		}
@@ -796,7 +796,7 @@ void CGameContext::ConSwap(IConsole::IResult *pResult, void *pUserData)
 		return;
 	}
 
-	if(g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO)
+	if(GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO)
 	{
 		log_info("chatresp", "Swap is not available on forced solo servers.");
 		return;
@@ -905,7 +905,7 @@ void CGameContext::ConCancelSwap(IConsole::IResult *pResult, void *pUserData)
 		return;
 	}
 
-	if(g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO)
+	if(GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO)
 	{
 		log_info("chatresp", "Swap is not available on forced solo servers.");
 		return;
@@ -1005,7 +1005,7 @@ void CGameContext::ConLock(IConsole::IResult *pResult, void *pUserData)
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
-	if(g_Config.m_SvTeam == SV_TEAM_FORBIDDEN || g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO)
+	if(GameConfig().m_SvTeam == SV_TEAM_FORBIDDEN || GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO)
 	{
 		log_info("chatresp", "Teams are disabled");
 		return;
@@ -1050,7 +1050,7 @@ void CGameContext::ConUnlock(IConsole::IResult *pResult, void *pUserData)
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
-	if(g_Config.m_SvTeam == SV_TEAM_FORBIDDEN || g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO)
+	if(GameConfig().m_SvTeam == SV_TEAM_FORBIDDEN || GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO)
 	{
 		log_info("chatresp", "Teams are disabled");
 		return;
@@ -1087,12 +1087,12 @@ void CGameContext::AttemptJoinTeam(int ClientId, int Team)
 		log_info("chatresp", "You are running a vote, please try again after the vote is done!");
 		return;
 	}
-	else if(g_Config.m_SvTeam == SV_TEAM_FORBIDDEN || g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO)
+	else if(GameConfig().m_SvTeam == SV_TEAM_FORBIDDEN || GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO)
 	{
 		log_info("chatresp", "Teams are disabled");
 		return;
 	}
-	else if(g_Config.m_SvTeam == SV_TEAM_MANDATORY && Team == 0 && pPlayer->GetCharacter() && pPlayer->GetCharacter()->m_LastStartWarning < Server()->Tick() - 3 * Server()->TickSpeed())
+	else if(GameConfig().m_SvTeam == SV_TEAM_MANDATORY && Team == 0 && pPlayer->GetCharacter() && pPlayer->GetCharacter()->m_LastStartWarning < Server()->Tick() - 3 * Server()->TickSpeed())
 	{
 		log_info("chatresp", "You must join a team and play with somebody or else you can't play");
 		pPlayer->GetCharacter()->m_LastStartWarning = Server()->Tick();
@@ -1110,7 +1110,7 @@ void CGameContext::AttemptJoinTeam(int ClientId, int Team)
 	}
 
 	char aError[512];
-	if(pPlayer->m_LastDDRaceTeamChange.has_value() && pPlayer->m_LastDDRaceTeamChange.value() + (int64_t)Server()->TickSpeed() * g_Config.m_SvTeamChangeDelay > Server()->Tick())
+	if(pPlayer->m_LastDDRaceTeamChange.has_value() && pPlayer->m_LastDDRaceTeamChange.value() + (int64_t)Server()->TickSpeed() * GameConfig().m_SvTeamChangeDelay > Server()->Tick())
 	{
 		log_info("chatresp", "You can't change teams that fast!");
 	}
@@ -1120,10 +1120,10 @@ void CGameContext::AttemptJoinTeam(int ClientId, int Team)
 					     "This team is locked using /lock. Only members of the team can unlock it using /lock." :
 					     "This team is locked using /lock. Only members of the team can invite you or unlock it using /lock.");
 	}
-	else if(Team != TEAM_FLOCK && m_pController->Teams().TeamSize(Team) >= g_Config.m_SvMaxTeamSize && !m_pController->Teams().TeamFlock(Team) && !m_pController->Teams().IsPractice(Team))
+	else if(Team != TEAM_FLOCK && m_pController->Teams().TeamSize(Team) >= GameConfig().m_SvMaxTeamSize && !m_pController->Teams().TeamFlock(Team) && !m_pController->Teams().IsPractice(Team))
 	{
 		char aBuf[512];
-		str_format(aBuf, sizeof(aBuf), "This team already has the maximum allowed size of %d players", g_Config.m_SvMaxTeamSize);
+		str_format(aBuf, sizeof(aBuf), "This team already has the maximum allowed size of %d players", GameConfig().m_SvMaxTeamSize);
 		log_info("chatresp", "%s", aBuf);
 	}
 	else if(!m_pController->Teams().SetCharacterTeam(pPlayer->GetCid(), Team, aError, sizeof(aError)))
@@ -1160,7 +1160,7 @@ void CGameContext::ConInvite(IConsole::IResult *pResult, void *pUserData)
 	auto *pController = pSelf->m_pController;
 	const char *pName = pResult->GetString(0);
 
-	if(g_Config.m_SvTeam == SV_TEAM_FORBIDDEN || g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO)
+	if(GameConfig().m_SvTeam == SV_TEAM_FORBIDDEN || GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO)
 	{
 		log_info("chatresp", "Teams are disabled");
 		return;
@@ -1216,13 +1216,13 @@ void CGameContext::ConTeam0Mode(IConsole::IResult *pResult, void *pUserData)
 	if(!CheckClientId(pResult->m_ClientId))
 		return;
 
-	if(g_Config.m_SvTeam == SV_TEAM_FORBIDDEN || g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO || g_Config.m_SvTeam == SV_TEAM_MANDATORY)
+	if(GameConfig().m_SvTeam == SV_TEAM_FORBIDDEN || GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO || GameConfig().m_SvTeam == SV_TEAM_MANDATORY)
 	{
 		log_info("chatresp", "Team mode change disabled");
 		return;
 	}
 
-	if(!g_Config.m_SvTeam0Mode)
+	if(!GameConfig().m_SvTeam0Mode)
 	{
 		log_info("chatresp", "Team mode change is disabled on this server.");
 		return;
@@ -1252,9 +1252,9 @@ void CGameContext::ConTeam0Mode(IConsole::IResult *pResult, void *pUserData)
 	char aBuf[512];
 	if(Mode)
 	{
-		if(pController->Teams().TeamSize(Team) > g_Config.m_SvMaxTeamSize)
+		if(pController->Teams().TeamSize(Team) > GameConfig().m_SvMaxTeamSize)
 		{
-			str_format(aBuf, sizeof(aBuf), "Can't disable team 0 mode. This team exceeds the maximum allowed size of %d players for regular team", g_Config.m_SvMaxTeamSize);
+			str_format(aBuf, sizeof(aBuf), "Can't disable team 0 mode. This team exceeds the maximum allowed size of %d players for regular team", GameConfig().m_SvMaxTeamSize);
 			pSelf->SendChatTarget(pResult->m_ClientId, aBuf);
 		}
 		else
@@ -2042,7 +2042,7 @@ void CGameContext::ConPracticeUnSolo(IConsole::IResult *pResult, void *pUserData
 	if(!pChr)
 		return;
 
-	if(g_Config.m_SvTeam == SV_TEAM_FORBIDDEN || g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO)
+	if(GameConfig().m_SvTeam == SV_TEAM_FORBIDDEN || GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO)
 	{
 		pSelf->SendChatTarget(pPlayer->GetCid(), "Command is not available on solo servers");
 		return;
@@ -2070,7 +2070,7 @@ void CGameContext::ConPracticeSolo(IConsole::IResult *pResult, void *pUserData)
 	if(!pChr)
 		return;
 
-	if(g_Config.m_SvTeam == SV_TEAM_FORBIDDEN || g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO)
+	if(GameConfig().m_SvTeam == SV_TEAM_FORBIDDEN || GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO)
 	{
 		pSelf->SendChatTarget(pPlayer->GetCid(), "Command is not available on solo servers");
 		return;

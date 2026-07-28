@@ -548,7 +548,7 @@ void CGameContext::ConSetDDRTeam(IConsole::IResult *pResult, void *pUserData)
 	CGameContext *pSelf = CGameContext::CommandContext(pUserData, pResult->m_ClientId);
 	auto *pController = pSelf->m_pController;
 
-	if(g_Config.m_SvTeam == SV_TEAM_FORBIDDEN || g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO)
+	if(GameConfig().m_SvTeam == SV_TEAM_FORBIDDEN || GameConfig().m_SvTeam == SV_TEAM_FORCED_SOLO)
 	{
 		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "join",
 			"Teams are disabled");

@@ -1,13 +1,17 @@
 #include "multiworld.h"
 
+#include "../entities/character.h"
+#include "../gamecontroller.h"
+#include "../player.h"
+
+#include <antibot/antibot_data.h>
+
 #include <base/dbg.h>
 #include <base/log.h>
 #include <base/mem.h>
 #include <base/secure.h>
 #include <base/str.h>
 #include <base/time.h>
-
-#include <antibot/antibot_data.h>
 
 #include <engine/console.h>
 #include <engine/engine.h>
@@ -16,33 +20,12 @@
 #include <engine/shared/config.h>
 #include <engine/storage.h>
 
-#include "../entities/character.h"
-#include "../gamecontroller.h"
-#include "../player.h"
-
 #include <algorithm>
 #include <cstdlib>
 #include <limits>
 
-namespace
-{
-void CopyGameConfig(CConfig &Destination, const CConfig &Source)
-{
-#define MACRO_CONFIG_INT(Name, ScriptName, Def, Min, Max, Flags, Desc) \
-	if((Flags) & CFGFLAG_GAME) \
-		Destination.m_##Name = Source.m_##Name;
-#define MACRO_CONFIG_COL(Name, ScriptName, Def, Flags, Desc) \
-	if((Flags) & CFGFLAG_GAME) \
-		Destination.m_##Name = Source.m_##Name;
-#define MACRO_CONFIG_STR(Name, ScriptName, Len, Def, Flags, Desc) \
-	if((Flags) & CFGFLAG_GAME) \
-		str_copy(Destination.m_##Name, Source.m_##Name, Len);
-#include <engine/shared/config_variables.h>
-#undef MACRO_CONFIG_INT
-#undef MACRO_CONFIG_COL
-#undef MACRO_CONFIG_STR
-}
-}
+thread_local const CMultiWorldGameServer *CMultiWorldGameServer::ms_pActiveMultiWorld;
+thread_local int CMultiWorldGameServer::ms_ActiveWorldId = -1;
 
 void CMultiWorldGameServer::CPerformanceSamples::Add(int64_t Value)
 {
@@ -85,32 +68,25 @@ int64_t CMultiWorldGameServer::CPerformanceSamples::Maximum() const
 
 CMultiWorldGameServer::CActiveWorldScope::CActiveWorldScope(CMultiWorldGameServer *pMultiWorld, int WorldId) :
 	m_pMultiWorld(pMultiWorld),
-	m_PreviousWorldId(pMultiWorld->m_ActiveWorldId),
+	m_pPreviousActiveMultiWorld(ms_pActiveMultiWorld),
+	m_pPreviousConfig(GetGameConfig()),
+	m_PreviousWorldId(ms_ActiveWorldId),
 	m_WorldId(WorldId)
 {
 	const int64_t Start = time_get_nanoseconds().count();
-	CWorld *pPreviousWorld = m_pMultiWorld->FindWorld(m_PreviousWorldId >= 0 ? m_PreviousWorldId : 0);
-	if(pPreviousWorld)
-		CopyGameConfig(pPreviousWorld->m_Config, g_Config);
-
 	CWorld *pWorld = m_pMultiWorld->FindWorld(WorldId);
-	if(pWorld)
-		CopyGameConfig(g_Config, pWorld->m_Config);
-	m_pMultiWorld->m_ActiveWorldId = WorldId;
+	SetGameConfig(pWorld && WorldId != 0 ? &pWorld->m_Config : &g_Config);
+	ms_pActiveMultiWorld = m_pMultiWorld;
+	ms_ActiveWorldId = WorldId;
 	m_pMultiWorld->RecordConfigSwitch(m_WorldId, time_get_nanoseconds().count() - Start);
 }
 
 CMultiWorldGameServer::CActiveWorldScope::~CActiveWorldScope()
 {
 	const int64_t Start = time_get_nanoseconds().count();
-	CWorld *pWorld = m_pMultiWorld->FindWorld(m_pMultiWorld->m_ActiveWorldId);
-	if(pWorld)
-		CopyGameConfig(pWorld->m_Config, g_Config);
-
-	CWorld *pPreviousWorld = m_pMultiWorld->FindWorld(m_PreviousWorldId >= 0 ? m_PreviousWorldId : 0);
-	if(pPreviousWorld)
-		CopyGameConfig(g_Config, pPreviousWorld->m_Config);
-	m_pMultiWorld->m_ActiveWorldId = m_PreviousWorldId;
+	SetGameConfig(m_pPreviousConfig);
+	ms_pActiveMultiWorld = m_pPreviousActiveMultiWorld;
+	ms_ActiveWorldId = m_PreviousWorldId;
 	m_pMultiWorld->RecordConfigSwitch(m_WorldId, time_get_nanoseconds().count() - Start);
 }
 
@@ -176,9 +152,10 @@ CGameContext *CMultiWorldGameServer::ContextForCommand(int ClientId)
 {
 	if(ClientId >= 0 && ClientId < MAX_CLIENTS)
 		return ContextForClient(ClientId);
-	if(m_ActiveWorldId >= 0)
+	const int ActiveId = ActiveWorldId();
+	if(ActiveId >= 0)
 	{
-		CGameContext *pActive = Context(m_ActiveWorldId);
+		CGameContext *pActive = Context(ActiveId);
 		if(pActive)
 			return pActive;
 	}
@@ -201,7 +178,7 @@ bool CMultiWorldGameServer::InitializeWorld(CWorld &World)
 		return true;
 	}
 
-	World.m_pGame->SetMultiWorldContext(this, World.m_Id, false, m_pServer, m_pConfigManager, m_pConsole, m_pEngine, m_pStorage, m_pAntibot);
+	World.m_pGame->SetMultiWorldContext(this, World.m_Id, false, m_pServer, m_pConfigManager, &World.m_Config, m_pConsole, m_pEngine, m_pStorage, m_pAntibot);
 	bool SharedMap = false;
 	for(auto &[OtherWorldId, OtherWorld] : m_Worlds)
 	{
@@ -270,10 +247,7 @@ bool CMultiWorldGameServer::AddWorld(int WorldId, const char *pMapName, int MaxP
 	else
 		World.m_MapName = g_Config.m_SvMap;
 	World.m_pGame = std::make_unique<CGameContext>();
-	World.m_Config = g_Config;
-	if(m_pServer)
-		World.m_pGame->SetMultiWorldContext(this, WorldId, false, m_pServer, m_pConfigManager, m_pConsole, m_pEngine, m_pStorage, m_pAntibot);
-
+	World.m_Config = GameConfig();
 	auto [It, Inserted] = m_Worlds.emplace(WorldId, std::move(World));
 	if(!Inserted)
 		return false;
@@ -296,7 +270,7 @@ bool CMultiWorldGameServer::AddRedirectWorld(int Port, int WorldId, const char *
 	World.m_IsRedirect = true;
 	World.m_RedirectPort = Port;
 	World.m_RedirectName = pDisplayName;
-	World.m_Config = g_Config;
+	World.m_Config = GameConfig();
 	m_Worlds.emplace(WorldId, std::move(World));
 	RefreshWorldVoteMenus();
 	return true;
@@ -316,7 +290,7 @@ bool CMultiWorldGameServer::RemoveWorld(int WorldId, bool Force)
 	CWorld *pWorld = FindWorld(WorldId);
 	if(!pWorld)
 		return false;
-	if(m_ActiveWorldId >= 0)
+	if(ActiveWorldId() >= 0)
 	{
 		m_PendingWorldRemovals[WorldId] = m_PendingWorldRemovals[WorldId] || Force;
 		return true;
@@ -365,7 +339,7 @@ bool CMultiWorldGameServer::SetWorldMap(int WorldId, const char *pMapName)
 		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", "cannot change a world map while a global vote is active");
 		return false;
 	}
-	if(m_ActiveWorldId >= 0)
+	if(ActiveWorldId() >= 0)
 	{
 		m_PendingMapChanges[WorldId] = pMapName;
 		return true;
@@ -391,7 +365,7 @@ bool CMultiWorldGameServer::SetWorldMap(int WorldId, const char *pMapName)
 	pWorld->m_MapName = pMapName;
 	pWorld->m_pGame = std::make_unique<CGameContext>();
 	pWorld->m_Config = WorldConfig;
-	pWorld->m_pGame->SetMultiWorldContext(this, WorldId, false, m_pServer, m_pConfigManager, m_pConsole, m_pEngine, m_pStorage, m_pAntibot);
+	pWorld->m_pGame->SetMultiWorldContext(this, WorldId, false, m_pServer, m_pConfigManager, &pWorld->m_Config, m_pConsole, m_pEngine, m_pStorage, m_pAntibot);
 	const bool Initialized = !m_Initialized || InitializeWorld(*pWorld);
 
 	auto *pServer = static_cast<CServer *>(m_pServer);
@@ -1296,10 +1270,10 @@ void CMultiWorldGameServer::UpdateSixupRemoteRosters()
 		for(int TargetId = 0; TargetId < MAX_CLIENTS; TargetId++)
 		{
 			const bool ShouldKnow = g_Config.m_SvWorldShowSpectators &&
-				TargetId != ViewerId &&
-				Server()->ClientIngame(TargetId) &&
-				Player(TargetId) &&
-				!SameWorld(ViewerId, TargetId);
+						TargetId != ViewerId &&
+						Server()->ClientIngame(TargetId) &&
+						Player(TargetId) &&
+						!SameWorld(ViewerId, TargetId);
 			const bool Knows = m_aSixupRemoteKnown[ViewerId].test(TargetId);
 			if(ShouldKnow == Knows)
 				continue;
@@ -1351,7 +1325,7 @@ void CMultiWorldGameServer::OnConsoleInit()
 	m_pAntibot = Kernel()->RequestInterface<IAntibot>();
 
 	CGameContext *pMain = Context(0);
-	pMain->SetMultiWorldContext(this, 0, true, m_pServer, m_pConfigManager, m_pConsole, m_pEngine, m_pStorage, m_pAntibot);
+	pMain->SetMultiWorldContext(this, 0, true, m_pServer, m_pConfigManager, &g_Config, m_pConsole, m_pEngine, m_pStorage, m_pAntibot);
 	pMain->OnConsoleInit();
 
 	Console()->Register("world_add", "?s[world id or map] ?s[map or max players] ?i[max players]", CFGFLAG_SERVER, ConWorldAdd, this, "Create an isolated world; the optional world ID goes first, otherwise the smallest available ID is used");
@@ -1529,7 +1503,7 @@ void CMultiWorldGameServer::OnTick()
 		if(!World.m_Initialized)
 			continue;
 		const bool Sleeping = !std::binary_search(m_vActiveWorldIds.begin(), m_vActiveWorldIds.end(), WorldId) &&
-			!World.m_pGame->m_VoteCloseTime;
+				      !World.m_pGame->m_VoteCloseTime;
 		if(World.m_Sleeping != Sleeping)
 		{
 			World.m_Sleeping = Sleeping;
@@ -2039,8 +2013,8 @@ void CMultiWorldGameServer::ConWorldRemove(IConsole::IResult *pResult, void *pUs
 
 		char aMessage[256];
 		const char *pExecutor = in_range(ClientId, 0, MAX_CLIENTS - 1) && pSelf->Server()->ClientName(ClientId)[0] ?
-			pSelf->Server()->ClientName(ClientId) :
-			"server console";
+						pSelf->Server()->ClientName(ClientId) :
+						"server console";
 		str_format(aMessage, sizeof(aMessage), "World0 just finished itself thanks to %s!", pExecutor);
 		for(int TargetId = 0; TargetId < MAX_CLIENTS; TargetId++)
 		{
@@ -2231,8 +2205,8 @@ void CMultiWorldGameServer::ConWorldStats(IConsole::IResult *pResult, void *pUse
 	auto *pSelf = static_cast<CMultiWorldGameServer *>(pUserData);
 	const int ClientId = pResult->m_ClientId;
 	const int WorldId = pResult->NumArguments() > 0 ?
-		pResult->GetInteger(0) :
-		(in_range(ClientId, 0, MAX_CLIENTS - 1) ? pSelf->ClientWorldId(ClientId) : 0);
+				    pResult->GetInteger(0) :
+				    (in_range(ClientId, 0, MAX_CLIENTS - 1) ? pSelf->ClientWorldId(ClientId) : 0);
 	pSelf->SendPerformanceStats(ClientId, WorldId);
 }
 

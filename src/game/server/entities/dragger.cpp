@@ -61,7 +61,7 @@ void CDragger::LookForPlayersToDrag()
 	std::fill(std::begin(apPlayersInRange), std::end(apPlayersInRange), nullptr);
 
 	int NumPlayersInRange = GameServer()->m_World.FindEntities(m_Pos,
-		g_Config.m_SvDraggerRange - CCharacterCore::PhysicalSize(),
+		GameConfig().m_SvDraggerRange - CCharacterCore::PhysicalSize(),
 		apPlayersInRange, MAX_CLIENTS, CGameWorld::ENTTYPE_CHARACTER);
 
 	// The closest player (within range) in a team is selected as the target
