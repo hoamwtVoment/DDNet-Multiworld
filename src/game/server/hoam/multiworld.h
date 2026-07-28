@@ -86,7 +86,7 @@ class CMultiWorldGameServer final : public IGameServer
 	std::shared_ptr<IMap> m_pPreviousMainMap;
 	std::vector<int> m_vActiveWorldIds;
 	std::array<int, MAX_CLIENTS> m_aClientWorldIds{};
-	std::array<int, MAX_CLIENTS> m_aLastEnteredWorldIds{};
+	std::array<bool, MAX_CLIENTS> m_aChangingWorlds{};
 	std::array<EReconnectFeedback, MAX_CLIENTS> m_aReconnectFeedback{};
 	std::array<int, MAX_CLIENTS> m_aReconnectFeedbackWorld{};
 	std::array<CWorldInvite, MAX_CLIENTS> m_aWorldInvites{};
@@ -170,6 +170,7 @@ public:
 	CGameContext *ContextForCommand(int ClientId);
 	const CGameContext *ContextForCommand(int ClientId) const;
 	bool MovePlayer(int ClientId, int WorldId, bool FromMenu = false);
+	bool ClientChangingWorld(int ClientId) const;
 	void RequestWorldMapChange(int WorldId, const char *pMapName);
 	bool SameWorld(int ClientId1, int ClientId2) const;
 	int FindClientByNameGlobal(const char *pName) const;

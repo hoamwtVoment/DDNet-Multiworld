@@ -12,6 +12,7 @@
 #include <game/mapitems.h>
 #include <game/server/entities/character.h>
 #include <game/server/gamecontext.h>
+#include <game/server/hoam/multiworld.h>
 #include <game/server/player.h>
 #include <game/server/score.h>
 #include <game/version.h>
@@ -192,7 +193,8 @@ void CGameControllerDDNet::OnPlayerConnect(CPlayer *pPlayer)
 	// LoadScoreThreaded() instead
 	Score()->LoadPlayerData(ClientId);
 
-	if(!Server()->ClientPrevIngame(ClientId))
+	if(!Server()->ClientPrevIngame(ClientId) &&
+		(!GameServer()->MultiWorld() || !GameServer()->MultiWorld()->ClientChangingWorld(ClientId)))
 	{
 		char aBuf[512];
 		str_format(aBuf, sizeof(aBuf), "'%s' entered and joined the %s", Server()->ClientName(ClientId), GetTeamName(pPlayer->GetTeam()));

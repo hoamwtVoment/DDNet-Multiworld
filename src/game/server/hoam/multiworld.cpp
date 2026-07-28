@@ -120,7 +120,7 @@ CMultiWorldGameServer::CMultiWorldGameServer()
 	MainWorld.m_Config = g_Config;
 	m_Worlds.emplace(0, std::move(MainWorld));
 	m_aClientWorldIds.fill(0);
-	m_aLastEnteredWorldIds.fill(-1);
+	m_aChangingWorlds.fill(false);
 	m_aReconnectFeedback.fill(EReconnectFeedback::NONE);
 	m_aReconnectFeedbackWorld.fill(0);
 	m_aExpandedWorldVoteIds.fill(-1);
@@ -825,9 +825,15 @@ bool CMultiWorldGameServer::MovePlayer(int ClientId, int WorldId, bool FromMenu)
 	const int OldWorldId = m_aClientWorldIds[ClientId];
 	CGameContext *pOldContext = Context(OldWorldId);
 	RemoveSixupRemotePlayer(ClientId);
+	m_aChangingWorlds[ClientId] = true;
 	if(pOldContext && pOldContext->PlayerExists(ClientId))
 	{
 		CActiveWorldScope Scope(this, OldWorldId);
+
+		char aBuf[256];
+		str_format(aBuf, sizeof(aBuf), "'%s' moved to world %d", Server()->ClientName(ClientId), WorldId);
+		pOldContext->SendChat(-1, TEAM_ALL, aBuf);
+
 		pOldContext->OnClientDrop(ClientId, "changing world");
 		pOldContext->m_World.RemoveEntitiesFromPlayer(ClientId);
 	}
@@ -838,13 +844,21 @@ bool CMultiWorldGameServer::MovePlayer(int ClientId, int WorldId, bool FromMenu)
 	static_cast<CServer *>(m_pServer)->SetClientWorldId(ClientId, WorldId);
 	static_cast<CServer *>(m_pServer)->RejoinClientWorld(ClientId);
 	if(Server()->ClientSlotEmpty(ClientId))
+	{
+		m_aChangingWorlds[ClientId] = false;
 		return false;
+	}
 
 	char aBuf[256];
 	str_format(aBuf, sizeof(aBuf), "moving client %d from world %d to world %d%s", ClientId, OldWorldId, WorldId, FromMenu ? " via vote menu" : "");
 	Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "world", aBuf);
 	RefreshWorldVoteMenus();
 	return true;
+}
+
+bool CMultiWorldGameServer::ClientChangingWorld(int ClientId) const
+{
+	return in_range(ClientId, 0, MAX_CLIENTS - 1) && m_aChangingWorlds[ClientId];
 }
 
 std::string CMultiWorldGameServer::ReconnectKey(int ClientId) const
@@ -1601,7 +1615,7 @@ void CMultiWorldGameServer::OnClientEnter(int ClientId)
 {
 	CGameContext *pContext = ContextForClient(ClientId);
 	const int WorldId = pContext->WorldId();
-	const bool ChangedWorld = m_aLastEnteredWorldIds[ClientId] >= 0 && m_aLastEnteredWorldIds[ClientId] != WorldId;
+	const bool ChangedWorld = m_aChangingWorlds[ClientId];
 	{
 		CActiveWorldScope Scope(this, WorldId);
 		pContext->OnClientEnter(ClientId);
@@ -1611,14 +1625,11 @@ void CMultiWorldGameServer::OnClientEnter(int ClientId)
 		if(ChangedWorld)
 		{
 			char aBuf[512];
-			str_format(aBuf, sizeof(aBuf), "'%s' entered and joined the game", Server()->ClientName(ClientId));
-			// Sixup clients receive their native join notification through
-			// Sv_ClientInfo. The stock six protocol needs the equivalent chat
-			// message because the global client ID was already known there.
-			pContext->SendChat(-1, TEAM_ALL, aBuf, -1, CGameContext::FLAG_SIX);
+			str_format(aBuf, sizeof(aBuf), "'%s' entered world %d", Server()->ClientName(ClientId), WorldId);
+			pContext->SendChat(-1, TEAM_ALL, aBuf);
 		}
-		m_aLastEnteredWorldIds[ClientId] = WorldId;
 	}
+	m_aChangingWorlds[ClientId] = false;
 	if(GlobalVoteActive() && pContext != Context(0))
 	{
 		Context(0)->SendVoteSet(ClientId);
@@ -1686,7 +1697,7 @@ void CMultiWorldGameServer::OnClientDrop(int ClientId, const char *pReason)
 		pContext->OnClientDrop(ClientId, pReason);
 	}
 	m_aClientWorldIds[ClientId] = 0;
-	m_aLastEnteredWorldIds[ClientId] = -1;
+	m_aChangingWorlds[ClientId] = false;
 	m_aExpandedWorldVoteIds[ClientId] = -1;
 	RefreshWorldVoteMenus();
 }

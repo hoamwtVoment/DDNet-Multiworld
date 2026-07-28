@@ -1908,7 +1908,7 @@ void CGameContext::OnClientEnter(int ClientId)
 	NewClientInfoMsg.m_pName = Server()->ClientName(ClientId);
 	NewClientInfoMsg.m_pClan = Server()->ClientClan(ClientId);
 	NewClientInfoMsg.m_Country = Server()->ClientCountry(ClientId);
-	NewClientInfoMsg.m_Silent = false;
+	NewClientInfoMsg.m_Silent = MultiWorld() && MultiWorld()->ClientChangingWorld(ClientId);
 
 	for(int p = 0; p < protocol7::NUM_SKINPARTS; p++)
 	{
@@ -2105,7 +2105,7 @@ void CGameContext::OnClientDrop(int ClientId, const char *pReason)
 	protocol7::CNetMsg_Sv_ClientDrop Msg;
 	Msg.m_ClientId = ClientId;
 	Msg.m_pReason = pReason;
-	Msg.m_Silent = false;
+	Msg.m_Silent = MultiWorld() && MultiWorld()->ClientChangingWorld(ClientId);
 	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, -1);
 
 	Server()->ExpireServerInfo();
